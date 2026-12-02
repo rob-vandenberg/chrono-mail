@@ -24,9 +24,10 @@ from tests.fakesmtp import FakeSmtpServer
 from tests.ui.world import REGISTRY, wait
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_ui_certificates.py 4.2.447"
+__version__ = "test_ui_certificates.py 4.8.665"
 
 # --- Version history ----------------------------------------------------
+# v4.8.665: Do not connect asks again only without Don't ask me again (the owner, Q155, D-299)
 # v4.2.447: Test and Find always ask; the tick starts as kept and Connect without it takes the certificate back
 # v4.2.446: the Verify window opens at 740
 # v4.2.445: the Verify window opens at 700 and goes down to 500 pixels of the owner's screen
@@ -142,7 +143,7 @@ def test_a_certificate_accepted_for_an_address_that_was_changed_is_dropped(secur
 
 def test_do_not_connect_accepts_nothing_and_a_new_test_asks_again(secure: Setup, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch) -> None:
     shown: list[VerifyCertificateDialog] = []
-    answer(monkeypatch, shown, connect=False)
+    answer(monkeypatch, shown, connect=False, remember=False)  # without Don't ask me again (with it, the certificate is refused for good, D-299)
     dialog = AccountDialog(secure.backend)
     qtbot.addWidget(dialog)
     dialog.show()

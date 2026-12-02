@@ -6,9 +6,10 @@ from chrono_mail.core import LOCAL_ACCOUNT_ID, LOOK_FOLLOWS, LOOK_KEPT, LOOK_WAI
 from chrono_mail.core.words import digits
 
 # --- Version ------------------------------------------------------------
-__version__ = "model.py 4.6.646"
+__version__ = "model.py 4.8.665"
 
 # --- Version history ----------------------------------------------------
+# v4.8.665: AccountSettings.refused_certificates (the owner, Q155, D-299)
 # v4.6.646: AccountSettings.google_client_id: the client ID of the Google project the account signs in through, entered by the person (B-34, D-364)
 # v4.5.626: AccountSettings.texts: the account's templates and signatures for new mail, replies and forwards, and where its signature stands (B-24, D-358)
 # v4.4.608: AccountSettings.google_name: the person's name on Google, read again at every synchronisation, never the Shown as name (D-346)
@@ -117,6 +118,7 @@ class AccountSettings:
     encrypted: bool = True
     signature: str = ""  # plain text, added to new messages
     trusted_certificates: tuple[str, ...] = ()  # SHA-256 fingerprints of server certificates the person accepted
+    refused_certificates: tuple[str, ...] = ()  # host:port=fingerprint of certificates refused for good (Do not connect, Don't ask me again)
     dav_url: str = ""  # the address of the CalDAV and CardDAV server of this account; empty: no calendars, tasks and contacts from a server
     dav_username: str = ""  # the user name for it; empty: the same as for incoming mail
     dav_left_out: tuple[str, ...] = ()  # the folders of that server the person left out (folder_key: what it holds and where); every other one is kept in step

@@ -37,9 +37,11 @@ from chrono_mail.ui.passwordfield import make_password_field
 from chrono_mail.ui.serverfields import SAME_LOGIN_TEXT, ServerFields, policy_of, test_result_text
 
 # --- Version ------------------------------------------------------------
-__version__ = "accountdialog.py 4.6.646"
+__version__ = "accountdialog.py 4.8.665"
 
 # --- Version history ----------------------------------------------------
+# v4.8.665: a certificate refused for good here (Do not connect with Don't ask me again) goes with the account when it is added and
+#           is not asked about again in this window (the owner, Q155, D-299)
 # v4.6.646: Google: the person fills in the Client ID and Client secret of their own Google project; Sign in with Google is greyed until
 #           both are there (B-34, D-364)
 # v4.4.603: One name per meaning: Shown as, Your name, E-mail address, Sign-in name (D-342)
@@ -126,6 +128,7 @@ class AccountDialog(QDialog):
         self._mail_accounts: list[AccountSummary] = list(mail_accounts or [])  # those CalDAV and CardDAV may give a server (For)
         self._backend: Backend = backend
         self._pins: dict[str, tuple[tuple[str, int, str], str]] = {}  # incoming/outgoing -> (host, port, security) it was accepted for, fingerprint
+        self._refusals: list[tuple[str, tuple[str, int, str], str]] = []  # (incoming/outgoing, server, fingerprint) refused for good (D-299)
         self.created_account_id: str | None = None
         self._google_ticket: str = ""  # the Google sign-in under way, so Cancel stops exactly it
         self._password_label: QLabel | None = None  # Password, or App password for Gmail
@@ -393,7 +396,22 @@ class AccountDialog(QDialog):
     def _ask_about(self, trouble: CertificateTrouble | None, again: Callable[[], None], fresh: bool = False) -> None:
         """A server whose certificate could not be verified: the Verify certificate window asks at once; Connect does the work again (D-299)."""
         if trouble is not None:
-            questions_for(self._backend).ask(trouble, again, self, self._keep, kept=lambda: self.trusted, fresh=fresh)
+            questions_for(self._backend).ask(
+                trouble, again, self, self._keep, kept=lambda: self.trusted, fresh=fresh, refuse=self._refuse, refused=lambda: self.refused,
+            )
+
+    def _refuse(self, pin: str) -> None:
+        """Do not connect with Don't ask me again for an account not added yet: the refusal goes with it when it is added, for the server it
+        was met at and its other port on the same server (the answer is for the certificate); one accepted here for it is taken back (D-299)."""
+        server, _, fingerprint = pin.rpartition("=")
+        host = server.rpartition(":")[0]
+        for which in ("incoming", "outgoing"):
+            endpoint = self._endpoint(which)
+            if endpoint[0].strip().lower() == host:
+                if (which, endpoint, fingerprint) not in self._refusals:
+                    self._refusals.append((which, endpoint, fingerprint))
+                if which in self._pins and self._pins[which][1] == fingerprint:
+                    del self._pins[which]
 
     def _keep(self, pin: str, keep: bool) -> None:
         """Don't ask me again for an account not added yet: the certificate goes with it when it is added, for the server it was met at;
@@ -414,6 +432,11 @@ class AccountDialog(QDialog):
     def trusted(self) -> list[str]:
         """The certificates the person accepted for the servers as they are now, each for its own server (host:port=fingerprint): one accepted for an address that was changed since is dropped."""
         return [server_pin(endpoint[0], endpoint[1], fingerprint) for which, (endpoint, fingerprint) in self._pins.items() if endpoint == self._endpoint(which)]
+
+    @property
+    def refused(self) -> list[str]:
+        """The certificates the person refused for good for the servers as they are now (host:port=fingerprint), as trusted."""
+        return list(dict.fromkeys(server_pin(endpoint[0], endpoint[1], fingerprint) for which, endpoint, fingerprint in self._refusals if endpoint == self._endpoint(which)))
 
     _last_guess_user: str = ""
     _last_guess_host: str = ""
@@ -513,7 +536,7 @@ class AccountDialog(QDialog):
             incoming_security=servers.incoming_security, outgoing_port=servers.outgoing_port, outgoing_security=servers.outgoing_security,
             outgoing_username=servers.outgoing_username, outgoing_password=servers.outgoing_password, encrypted=self.encrypt.isChecked(),
             delete_policy=policy_of(self.policy.currentData()), kind=servers.kind, trusted_certificate=servers.trusted_certificate, storage=storage,
-            account_name=self.account_name.text().strip(),
+            account_name=self.account_name.text().strip(), refused_certificate=tuple(self.refused),
         )
 
         def done(result: AccountAddResult) -> None:

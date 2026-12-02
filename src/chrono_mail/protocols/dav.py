@@ -19,9 +19,10 @@ from chrono_mail.protocols.tls import NAME_NOT_FOUND, context_for, failure
 from chrono_mail.core.words import digits
 
 # --- Version ------------------------------------------------------------
-__version__ = "dav.py 4.7.659"
+__version__ = "dav.py 4.8.665"
 
 # --- Version history ----------------------------------------------------
+# v4.8.665: DavClient(refused=): a certificate refused for good is never connected to (the owner, Q155, D-299)
 # v4.7.659: the connection's socket hook holds its client weakly: a client dropped without closing lets its connection go at once, never only at
 #           Python's clean-up (tests/test_hangup.py found connections still held after other tests)
 # v4.7.658: a collection may keep no colour on its server (keeps_colour: Google's task lists); attach_local and unlisted, which a client of
@@ -269,7 +270,7 @@ class DavClient:
 
     def __init__(
         self, base_url: str, username: str, password: str, trusted: frozenset[str] = frozenset(), timeout: float = 30.0, bearer: str = "",
-        kinds: frozenset[str] = frozenset(),
+        kinds: frozenset[str] = frozenset(), refused: frozenset[str] = frozenset(),
     ) -> None:
         parsed = urllib.parse.urlsplit(base_url)
         if parsed.scheme not in ("https", "http") or not parsed.hostname:
@@ -284,7 +285,7 @@ class DavClient:
         self._bearer: bool = bool(bearer)  # Google sign-in: an access code instead of a user name and password (D-335)
         self.access: str = bearer  # Google's access code, for what only its Calendar API does (one's own name for a calendar, D-343); else empty
         self._authorization: str = f"Bearer {bearer}" if bearer else "Basic " + base64.b64encode(f"{username}:{password}".encode()).decode("ascii") if username or password else ""
-        self._context: ssl.SSLContext | None = context_for(trusted, ConnectionSecurity.TLS, "https") if parsed.scheme == "https" else None
+        self._context: ssl.SSLContext | None = context_for(trusted, ConnectionSecurity.TLS, "https", refused) if parsed.scheme == "https" else None
         self.timeout: float = timeout
         self._open: http.client.HTTPConnection | None = None  # the connection kept open for the next request
         self._held: Held | None = None  # hangs that connection up at the end of the program

@@ -18,9 +18,10 @@ from chrono_mail.core import (
 from chrono_mail.core.jsontext import load_json
 
 # --- Version ------------------------------------------------------------
-__version__ = "files.py 4.6.646"
+__version__ = "files.py 4.8.665"
 
 # --- Version history ----------------------------------------------------
+# v4.8.665: an account's refused_certificates are read and written (the owner, Q155, D-299)
 # v4.6.646: google_client_id read and saved with the account (B-34, D-364)
 # v4.5.626: texts (the account's templates and signatures) read and saved with the account (B-24, D-358)
 # v4.4.608: google_name read and saved with the account (D-346)
@@ -104,6 +105,9 @@ def _account(data: object, position: int) -> AccountSettings:
     pins = data.get("trusted_certificates", [])
     if not isinstance(pins, list) or not all(isinstance(item, str) for item in pins):
         raise ConfigurationError(f"Setting '{where}.trusted_certificates' is not a list of text")
+    refused = data.get("refused_certificates", [])
+    if not isinstance(refused, list) or not all(isinstance(item, str) for item in refused):
+        raise ConfigurationError(f"Setting '{where}.refused_certificates' is not a list of text")
     try:
         in_send_receive = data.get("in_send_receive", True)  # an older file's check_minutes is ignored: every account follows the general refresh
         if not isinstance(in_send_receive, bool):
@@ -160,7 +164,7 @@ def _account(data: object, position: int) -> AccountSettings:
         if not isinstance(auto_schedule, bool):
             raise ConfigurationError(f"Setting '{where}.dav_auto_schedule' is not true or false")
         return AccountSettings(
-            account, Pop3Options(policy, days), encrypted, signature, tuple(pins), storage=storage, dav_url=dav_url, dav_username=dav_username,
+            account, Pop3Options(policy, days), encrypted, signature, tuple(pins), refused_certificates=tuple(refused), storage=storage, dav_url=dav_url, dav_username=dav_username,
             dav_left_out=tuple(left_out), outgoing_same_login=same_login, account_name=account_name, skip_known_mail=skip_known,
             calendar_palette=_palette(data.get("calendar_palette"), where), calendar_own_colour_name=own_colour_name,
             calendar_timed_background=timed_background,
@@ -254,6 +258,7 @@ def config_to_text(config: AppConfig) -> str:
                     "signature": settings.signature,
                     "texts": _texts_data(settings.texts),
                     "trusted_certificates": list(settings.trusted_certificates),
+                    "refused_certificates": list(settings.refused_certificates),
                     "in_send_receive": settings.in_send_receive,
                     "storage": settings.storage,
                     "dav_url": settings.dav_url,

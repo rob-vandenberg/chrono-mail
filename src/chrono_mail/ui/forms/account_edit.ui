@@ -119,7 +119,7 @@
        <item>
         <widget class="QPushButton" name="forgetCertificates">
          <property name="text">
-          <string>Forget the accepted certificates</string>
+          <string>Forget certificates</string>
          </property>
         </widget>
        </item>

@@ -56,9 +56,12 @@ from chrono_mail.store import Store
 from chrono_mail.core.words import digits
 
 # --- Version ------------------------------------------------------------
-__version__ = "commands_accounts.py 4.6.648"
+__version__ = "commands_accounts.py 4.8.665"
 
 # --- Version history ----------------------------------------------------
+# v4.8.665: account.refuse-certificate keeps a certificate refused for good (Do not connect with Don't ask me again); accepting it
+#           takes the refusal back and the other way round; account.forget-certificates forgets both; certificate.inspect tells a refused one;
+#           account.add takes refused_certificate (the owner, Q155, D-299)
 # v4.6.648: account.stored-secrets: which passwords and secrets of an account are stored, never what they are, so its window shows them as dots (D-365)
 # v4.6.646: AccountSummary.google_client_id; account.edit changes the client ID and client secret of every Google account of the same
 #           Google address, which share one sign-in; removing an account removes its client secret (B-34, D-364)
@@ -139,6 +142,7 @@ class AccountAddParameters:
     delete_days: int = field(default=30, metadata=option("Days before deleting, for delete_after_days"))
     kind: Kind = field(default="pop3", metadata=option("pop3 (mail is downloaded) or imap (the mail stays on the server and is kept in step)"))
     trusted_certificate: tuple[str, ...] = field(default=(), metadata=option("The SHA-256 fingerprint of a server certificate to accept (repeat for more); see certificate.inspect"))
+    refused_certificate: tuple[str, ...] = field(default=(), metadata=option("A server certificate refused for good, host:port=fingerprint (repeat for more)"))
     storage: Literal["own", "local"] = field(default="own", metadata=option("POP3 only: own (the account has folders of its own) or local (its mail goes into the shared Local Folders)"))
     account_name: str = field(default="", metadata=option("How Chrono Mail names the account in its own lists, never in mail (empty: the e-mail address)"))
 
@@ -206,7 +210,7 @@ def account_add(engine: Engine, parameters: AccountAddParameters) -> AccountAddR
     )
     settings = AccountSettings(
         account, Pop3Options(Pop3DeletePolicy(parameters.delete_policy), parameters.delete_days), parameters.encrypted,
-        trusted_certificates=_pins(parameters.trusted_certificate), storage=parameters.storage, account_name=parameters.account_name.strip(),
+        trusted_certificates=_pins(parameters.trusted_certificate), refused_certificates=_pins(parameters.refused_certificate), storage=parameters.storage, account_name=parameters.account_name.strip(),
         outgoing_same_login=parameters.outgoing_username in (None, parameters.username) and parameters.outgoing_password in (None, parameters.password),
     )
     key: DataKey | None = None
@@ -476,6 +480,7 @@ class AccountSummary:
     holds: str = ""  # line 2 there: what it holds, "Mail (POP3)", "Google Calendar"; the server only when two accounts are the same (D-346)
     calendar_kind: str = ""  # its calendars and contacts in a row of the Operations window: Calendars and contacts, Google Calendar (D-346)
     google_client_id: str = ""  # a Google account: the client ID of the Google project it signs in through (its secret is never shown, D-364)
+    refused_certificates: tuple[str, ...] = ()  # host:port=fingerprint of the certificates refused for good (D-299)
 
 
 def _summary(item: AccountSettings, accounts: tuple[AccountSettings, ...] = ()) -> AccountSummary:
@@ -519,6 +524,7 @@ def _summary(item: AccountSettings, accounts: tuple[AccountSettings, ...] = ()) 
         holds(item, accounts),
         google_part(item) if item.google else DAV_KIND_WORDS,
         item.google_client_id,
+        refused_certificates=item.refused_certificates,
     )
 
 
@@ -936,6 +942,7 @@ class CertificateResult:
     problem: str | None
     accepted_for_run: bool = False  # the person accepted exactly this certificate meanwhile (until Chrono Mail closes, or for good): nothing to ask
     kept: bool = False  # kept for good with the account named (Don't ask me again): the window's tick starts ticked (D-299)
+    refused: bool = False  # refused for good with the account named (Do not connect with Don't ask me again): never asked again (D-299)
 
 
 def certificate_inspect(engine: Engine, parameters: CertificateParameters) -> CertificateResult:
@@ -945,14 +952,17 @@ def certificate_inspect(engine: Engine, parameters: CertificateParameters) -> Ce
     host = parameters.host.strip()
     info = inspect_certificate(host, parameters.port, _security(parameters.security), parameters.kind)
     accepted = info.fingerprint in fingerprints_for(engine.pins(), host, parameters.port)
-    kept = False
+    kept = refused = False
     if parameters.account:
         try:
-            kept = info.fingerprint in fingerprints_for(engine.resolve_account(parameters.account).trusted_certificates, host, parameters.port)
+            settings = engine.resolve_account(parameters.account)
+            kept = info.fingerprint in fingerprints_for(settings.trusted_certificates, host, parameters.port)
+            refused = info.fingerprint in fingerprints_for(settings.refused_certificates, host, parameters.port)
         except ConfigurationError:
-            kept = False  # the account is gone meanwhile: nothing is kept with it
+            kept = refused = False  # the account is gone meanwhile: nothing is kept with it
     return CertificateResult(
         info.fingerprint, info.subject, info.issuer, info.names, info.not_before, info.not_after, info.expired, info.verified, info.problem, accepted, kept,
+        refused,
     )
 
 
@@ -969,15 +979,15 @@ def account_trust_certificate(engine: Engine, parameters: TrustParameters) -> Ac
     config = engine.config()
     settings = engine.resolve_account(parameters.account, config)
     (new,) = _pins((f"{parameters.host}:{parameters.port}={parameters.fingerprint}",))
-    if new in settings.trusted_certificates:
+    if new in settings.trusted_certificates and new not in settings.refused_certificates:
         return _summary(settings)
     account_id = settings.account.account_id
 
     def trust(fresh: AppConfig) -> AppConfig:
         current = fresh.find(account_id)
-        if new in current.trusted_certificates:
-            return fresh
-        return fresh.with_account(replace(current, trusted_certificates=(*current.trusted_certificates, new)))
+        refused = tuple(pin for pin in current.refused_certificates if pin != new)  # accepting it takes back a refusal of it (D-299)
+        trusted = current.trusted_certificates if new in current.trusted_certificates else (*current.trusted_certificates, new)
+        return fresh.with_account(replace(current, trusted_certificates=trusted, refused_certificates=refused))
 
     config = engine.change_config(trust)
     return _summary(config.find(account_id))
@@ -1003,6 +1013,37 @@ def certificate_trust_for_run(engine: Engine, parameters: RunTrustParameters) ->
     return RunTrustResult(pin)
 
 
+def _servers_of(settings: AccountSettings) -> tuple[tuple[str, int], ...]:
+    """Every server of an account (host in lower case, port): incoming, outgoing and its calendar server."""
+    found = [(server.host.strip().lower(), server.port) for server in (settings.account.incoming, settings.account.outgoing) if server.host.strip()]
+    if settings.dav_url:
+        parts = urllib.parse.urlsplit(settings.dav_url)
+        try:
+            found.append(((parts.hostname or "").lower(), parts.port or (443 if parts.scheme == "https" else 80)))
+        except ValueError:
+            pass  # a port that is no number: not a server that can show this certificate
+    return tuple(found)
+
+
+def account_refuse_certificate(engine: Engine, parameters: TrustParameters) -> AccountSummary:
+    """Refuse one server certificate for good for an account (Do not connect with Don't ask me again, D-299): that exact certificate is never
+    connected to and never asked about again, at every port of that server the account uses (the answer is for the certificate); another
+    certificate of that server is asked about as usual. One accepted before is taken back."""
+    settings = engine.resolve_account(parameters.account, engine.config())
+    (new,) = _pins((f"{parameters.host}:{parameters.port}={parameters.fingerprint}",))
+    account_id = settings.account.account_id
+
+    def refuse(fresh: AppConfig) -> AppConfig:
+        current = fresh.find(account_id)
+        pins = (new, *(server_pin(host, port, parameters.fingerprint.lower()) for host, port in _servers_of(current) if host == parameters.host.strip().lower()))
+        trusted = tuple(pin for pin in current.trusted_certificates if pin not in pins)
+        refused = tuple(dict.fromkeys((*current.refused_certificates, *pins)))
+        return fresh.with_account(replace(current, trusted_certificates=trusted, refused_certificates=refused))
+
+    config = engine.change_config(refuse)
+    return _summary(config.find(account_id))
+
+
 def account_forget_certificate(engine: Engine, parameters: TrustParameters) -> AccountSummary:
     """Take back one accepted certificate of an account (Connect without Don't ask me again, D-299): the usual checks apply to it again
     after Chrono Mail closes. Nothing else is changed."""
@@ -1017,11 +1058,11 @@ def account_forget_certificate(engine: Engine, parameters: TrustParameters) -> A
 
 
 def account_forget_certificates(engine: Engine, parameters: AccountParameters) -> AccountSummary:
-    """Take back every accepted certificate of an account: the usual checks apply again."""
+    """Take back every accepted and every refused certificate of an account: the usual checks apply again, and a refused one is asked about again."""
     config = engine.config()
     settings = engine.resolve_account(parameters.account, config)
     account_id = settings.account.account_id
-    config = engine.change_config(lambda fresh: fresh.with_account(replace(fresh.find(account_id), trusted_certificates=())))
+    config = engine.change_config(lambda fresh: fresh.with_account(replace(fresh.find(account_id), trusted_certificates=(), refused_certificates=())))
     return _summary(config.find(account_id))
 
 
@@ -1029,6 +1070,7 @@ CERTIFICATE_INSPECT: TypedCommand[CertificateParameters, CertificateResult] = Ty
 ACCOUNT_TRUST_CERTIFICATE: TypedCommand[TrustParameters, AccountSummary] = TypedCommand("account.trust-certificate", TrustParameters, AccountSummary)
 ACCOUNT_FORGET_CERTIFICATES: TypedCommand[AccountParameters, AccountSummary] = TypedCommand("account.forget-certificates", AccountParameters, AccountSummary)
 ACCOUNT_FORGET_CERTIFICATE: TypedCommand[TrustParameters, AccountSummary] = TypedCommand("account.forget-certificate", TrustParameters, AccountSummary)
+ACCOUNT_REFUSE_CERTIFICATE: TypedCommand[TrustParameters, AccountSummary] = TypedCommand("account.refuse-certificate", TrustParameters, AccountSummary)
 CERTIFICATE_TRUST_FOR_RUN: TypedCommand[RunTrustParameters, RunTrustResult] = TypedCommand("certificate.trust-for-run", RunTrustParameters, RunTrustResult)
 ACCOUNT_ADD: TypedCommand[AccountAddParameters, AccountAddResult] = TypedCommand("account.add", AccountAddParameters, AccountAddResult)
 ACCOUNT_CHECK: TypedCommand[AccountCheckParameters, AccountCheckResult] = TypedCommand("account.check", AccountCheckParameters, AccountCheckResult)
@@ -1101,8 +1143,9 @@ def register(registry: CommandRegistry) -> None:
     registry.register(CERTIFICATE_INSPECT.id, "Look at the certificate of a server (nothing is accepted by looking)", CertificateParameters, certificate_inspect, doing="Reading the server's certificate")
     registry.register(ACCOUNT_TRUST_CERTIFICATE.id, "Accept a server certificate for an account (by its fingerprint)", TrustParameters, account_trust_certificate, doing="Accepting a certificate")
     registry.register(ACCOUNT_FORGET_CERTIFICATE.id, "Forget one accepted certificate of an account (by its fingerprint)", TrustParameters, account_forget_certificate, doing="Forgetting a certificate")
+    registry.register(ACCOUNT_REFUSE_CERTIFICATE.id, "Refuse a server certificate for good for an account (by its fingerprint)", TrustParameters, account_refuse_certificate, doing="Refusing a certificate")
     registry.register(CERTIFICATE_TRUST_FOR_RUN.id, "Accept a server certificate until Chrono Mail closes (by its fingerprint; never saved)", RunTrustParameters, certificate_trust_for_run, doing="Accepting a certificate")
-    registry.register(ACCOUNT_FORGET_CERTIFICATES.id, "Forget the accepted certificates of an account", AccountParameters, account_forget_certificates, doing="Forgetting the accepted certificates")
+    registry.register(ACCOUNT_FORGET_CERTIFICATES.id, "Forget the accepted and refused certificates of an account", AccountParameters, account_forget_certificates, doing="Forgetting the certificates")
     registry.register(ACCOUNT_ADD.id, "Add a POP3/SMTP account and create its (encrypted) message store", AccountAddParameters, account_add, doing="Adding an account")
     registry.register(ACCOUNT_CHECK.id, "Test the connection and login to both servers before creating an account", AccountCheckParameters, account_check, doing="Testing the connection to the servers")
     registry.register(ACCOUNT_EDIT.id, "Change the name, address, servers, passwords or server-copy policy of an account", AccountEditParameters, account_edit, doing="Saving the account's settings")

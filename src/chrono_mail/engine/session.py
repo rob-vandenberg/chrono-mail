@@ -36,9 +36,10 @@ from chrono_mail.store import Store
 from chrono_mail.sync import RebuildReport, rebuild_index
 
 # --- Version ------------------------------------------------------------
-__version__ = "session.py 4.7.656"
+__version__ = "session.py 4.8.665"
 
 # --- Version history ----------------------------------------------------
+# v4.8.665: tls_context: the certificates refused for good are never connected to (the owner, Q155, D-299)
 # v4.7.656: pim_undo: what Undo and Redo can do in Calendar, Tasks and Contacts, one list per section (B-18 step 3, D-368)
 # v4.4.608: contact_names: the names of contacts found for an address, kept until a contact or an address book changes (D-346)
 # v4.4.542: hang_up and sends: the end of the program waits for no server, only for a mail being sent
@@ -561,10 +562,11 @@ class Engine:
 
     def tls_context(self, settings: AccountSettings, outgoing: bool = False) -> ssl.SSLContext | None:
         """The TLS context for the incoming (or outgoing) server of an account; None means the usual checks apply to it,
-        which is so unless a certificate was accepted for that very server (for good or until Chrono Mail closes)."""
+        which is so unless a certificate was accepted (for good or until Chrono Mail closes) or refused for good for that very server."""
         server = settings.account.outgoing if outgoing else settings.account.incoming
         kind = "smtp" if outgoing else settings.account.kind.value
-        return context_for(fingerprints_for(self.pins(settings.trusted_certificates), server.host, server.port), server.security, kind)
+        refused = fingerprints_for(settings.refused_certificates, server.host, server.port)
+        return context_for(fingerprints_for(self.pins(settings.trusted_certificates), server.host, server.port), server.security, kind, refused)
 
     # --- configuration -------------------------------------------------------------------------
 

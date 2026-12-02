@@ -20,13 +20,15 @@ from chrono_mail.engine.walletlabels import label_account
 from chrono_mail.protocols.google import profile_name
 from chrono_mail.protocols.google_tasks import GoogleDavClient
 from chrono_mail.protocols.dav import DavCertificateError, DavClient, DavError, RemoteCollection, canonical_key, folder_key
-from chrono_mail.protocols.tls import inspect_certificate
+from chrono_mail.protocols.tls import inspect_certificate, valid_fingerprint
 from chrono_mail.sync.davsync import forget_collection, matching_collection, sync_dav, unsent_changes
 
 # --- Version ------------------------------------------------------------
-__version__ = "commands_dav.py 4.7.658"
+__version__ = "commands_dav.py 4.8.665"
 
 # --- Version history ----------------------------------------------------
+# v4.8.665: the calendar server's client never connects to a certificate refused for good; account.add-dav keeps one refused in the
+#           window of the new account (refused) (the owner, Q155, D-299)
 # v4.7.658: a Google calendar account reaches Google Tasks too (GoogleDavClient); a missing tasks permission or API is said in the refresh (B-14, D-370)
 # v4.4.608: A Google account reads the person's name on Google at every synchronisation and keeps it when it changed (D-346)
 # v4.4.603: One name per meaning: Shown as, Your name, E-mail address, Sign-in name (D-342)
@@ -89,7 +91,7 @@ def _client(
         if "tasks" in kinds:  # Google's calendars: its task lists through its Tasks API (D-370)
             return GoogleDavClient(address, trusted, google_bearer(engine, settings), kinds)
         return DavClient(address, "", "", trusted, bearer=google_bearer(engine, settings), kinds=kinds)
-    return DavClient(address, user, secret, trusted)
+    return DavClient(address, user, secret, trusted, refused=fingerprints_for(settings.refused_certificates, *_host_and_port(address)))
 
 
 def _host_and_port(address: str) -> tuple[str, int]:
@@ -530,6 +532,7 @@ class AddDavParameters:
     account_name: str = field(default="", metadata=option("How Chrono Mail names the account (empty: the sign-in name)"))
     left_out: tuple[str, ...] = field(default=(), metadata=option("The folders not to keep in step (their key, as dav.find-new gave it)"))
     fingerprint: str = field(default="", metadata=option("The SHA-256 fingerprint of a certificate the person accepted for this server"))
+    refused: str = field(default="", metadata=option("The SHA-256 fingerprint of a certificate the person refused for good for this server"))
     unchecked: bool = field(default=False, metadata=option("Add it without asking the server first (an account in use in another program, imported)"))
 
 
@@ -541,6 +544,8 @@ def account_add_dav(engine: Engine, parameters: AddDavParameters) -> AccountAddR
     if not username:
         raise UsageError("Type the sign-in name")
     fingerprint = parameters.fingerprint.strip()
+    if parameters.refused.strip() and not valid_fingerprint(parameters.refused.strip()):
+        raise UsageError("A refused certificate is given by its SHA-256 fingerprint")
     if not parameters.unchecked:
         with _new_client(engine, url, username, parameters.password, fingerprint) as client:
             offered = client.all_collections()
@@ -555,6 +560,7 @@ def account_add_dav(engine: Engine, parameters: AddDavParameters) -> AccountAddR
     settings = AccountSettings(
         Account(account_id, account_name or username, "", AccountKind.DAV, server, server),
         trusted_certificates=(server_pin(host, port, fingerprint),) if fingerprint else (),
+        refused_certificates=(server_pin(host, port, parameters.refused.strip()),) if parameters.refused.strip() else (),
         dav_url=url, dav_left_out=tuple(dict.fromkeys(item.strip() for item in parameters.left_out if item.strip())), account_name=account_name,
     )
     engine.passwords.set(account_id, ServerRole.INCOMING, parameters.password)

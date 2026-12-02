@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QWidget
 from chrono_mail.core import CertificateTrouble, ChronoMailError
 from chrono_mail.engine.commands_accounts import (
     ACCOUNT_FORGET_CERTIFICATE,
+    ACCOUNT_REFUSE_CERTIFICATE,
     ACCOUNT_TRUST_CERTIFICATE,
     CERTIFICATE_INSPECT,
     CERTIFICATE_TRUST_FOR_RUN,
@@ -24,9 +25,12 @@ from chrono_mail.ui.backend import Backend, alive
 from chrono_mail.ui.certificatedialog import VerifyCertificateDialog
 
 # --- Version ------------------------------------------------------------
-__version__ = "certificatequestions.py 4.2.447"
+__version__ = "certificatequestions.py 4.8.665"
 
 # --- Version history ----------------------------------------------------
+# v4.8.665: Do not connect with Don't ask me again refuses exactly that certificate for good, with every account that met it (and the
+#           windows of accounts not added yet, refuse=); a refused certificate is never asked about again, also in a test or Find; another
+#           certificate of that server asks as usual (the owner, Q155, D-299)
 # v4.2.447: a test or Find the person starts always asks (even when accepted meanwhile); the tick starts ticked for a kept certificate, and
 #           Connect without it takes that one back (from the account, or from the window of an account not added yet)
 # v4.2.443: one window per server name and certificate: the other ports of that server showing the same certificate (incoming, outgoing,
@@ -38,12 +42,14 @@ __version__ = "certificatequestions.py 4.2.447"
 # over that window, at once), or a Refresh (asked over the main window, only while it is on screen and no other question waits for an answer;
 # else as soon as it is). One window at a time; a server already waiting is asked once, and every piece of work that met it is done again
 # after Connect. Do not connect: the Refreshes of this run ask no more about that server; a test or Find the person starts always asks.
+# Do not connect with Don't ask me again: exactly that certificate is refused for good and never asked about again, anywhere.
 
 Server = tuple[str, int]
 KINDS: dict[str, Literal["pop3", "imap", "smtp", "https"]] = {"pop3": "pop3", "imap": "imap", "smtp": "smtp", "https": "https"}
 SECURITIES: dict[str, Security] = {"tls": "tls", "starttls": "starttls"}
 Keep = Callable[[str, bool], None]  # keeps (True) or takes back (False) a certificate (host:port=fingerprint) with an account being added or edited
 Kept = Callable[[], Sequence[str]]  # the certificates a window keeps with an account not added yet (host:port=fingerprint)
+Refuse = Callable[[str], None]  # a certificate refused for good (host:port=fingerprint), for an account being added or edited
 
 
 @dataclass(slots=True)
@@ -61,6 +67,8 @@ class _Question:
     keeps: list[tuple[Keep, QWidget | None]] = field(default_factory=list)  # with the window each belongs to
     accounts: list[str] = field(default_factory=list)  # every account that met this server: Don't ask me again keeps it with each
     kept: list[Kept] = field(default_factory=list)  # what the windows that asked keep: the tick starts ticked for one of these
+    refuses: list[tuple[Refuse, QWidget | None]] = field(default_factory=list)  # with the window each belongs to
+    refused: list[Kept] = field(default_factory=list)  # what the windows that asked refused for good: never asked again
     fresh: bool = False  # met by a check the person started (Test, Find): asked even when accepted meanwhile
 
 
@@ -97,12 +105,15 @@ class CertificateQuestions(QObject):
 
     def ask(
         self, trouble: CertificateTrouble, retry: Callable[[], None], parent: QWidget | None = None, keep: Keep | None = None, by_person: bool = False,
-        kept: Kept | None = None, fresh: bool = False,
+        kept: Kept | None = None, fresh: bool = False, refuse: Refuse | None = None, refused: Kept | None = None,
     ) -> None:
         """Ask about this server's certificate; after Connect, retry runs. parent: the window of a test or Find the person started (asked at
         once over it); None: met by a Refresh (asked over the main window when it is on screen). keep: where an accepted-for-good certificate
         goes when it is not an account's yet (or the window edits that account's certificates itself). by_person: the person's own work without a
-        window of its own (Send in a message window that has closed): asked as a Refresh's, but also after Do not connect earlier in this run."""
+        window of its own (Send in a message window that has closed): asked as a Refresh's, but also after Do not connect earlier in this run.
+        refuse, refused: where a window of an account not added yet keeps a certificate refused for good, and what it refused (D-299)."""
+        if trouble.refused:
+            return  # the person refused exactly this certificate for good: never asked again (D-299)
         by_hand = parent is not None
         server = (trouble.host.lower(), trouble.port)
         if by_person:
@@ -112,7 +123,7 @@ class CertificateQuestions(QObject):
         asked = self._group or ([self._asking] if self._asking is not None else [])
         for question in [*asked, *self._waiting]:
             if question is not None and (question.trouble.host.lower(), question.trouble.port) == server:
-                self._join(question, trouble, retry, parent, keep, kept)
+                self._join(question, trouble, retry, parent, keep, kept, refuse, refused)
                 question.fresh = question.fresh or fresh  # a check the person started: asked, also when its certificate is being read now
                 if by_hand and not question.by_hand:
                     question.by_hand, question.parent = True, parent  # the person waits for it: asked over their window, also when it is read now
@@ -123,7 +134,7 @@ class CertificateQuestions(QObject):
                         self._next()
                 return
         question = _Question(trouble, by_hand, parent, fresh=fresh)
-        self._join(question, trouble, retry, parent, keep, kept)
+        self._join(question, trouble, retry, parent, keep, kept, refuse, refused)
         if by_hand:
             self._declined.discard(server)  # asked by hand: a refusal before counts no more
             self._waiting.insert(0, question)
@@ -134,10 +145,15 @@ class CertificateQuestions(QObject):
     @staticmethod
     def _join(
         question: _Question, trouble: CertificateTrouble, retry: Callable[[], None], parent: QWidget | None, keep: Keep | None, kept: Kept | None,
+        refuse: Refuse | None = None, refused: Kept | None = None,
     ) -> None:
         """One more piece of work met this server: done again after Connect, and its account keeps the certificate with the tick."""
         if kept is not None:
             question.kept.append(kept)
+        if refuse is not None:
+            question.refuses.append((refuse, parent))
+        if refused is not None:
+            question.refused.append(refused)
         question.retries.append(_Retry(retry, parent))
         if keep is not None:
             question.keeps.append((keep, parent))
@@ -169,6 +185,10 @@ class CertificateQuestions(QObject):
 
         def looked(result: CertificateResult) -> None:
             if result.accepted_by_default:  # put right meanwhile: nothing to ask; the next attempt connects
+                self._done([question], connect=False)
+                return
+            pin = f"{trouble.host.strip().lower()}:{trouble.port}={result.fingerprint}"
+            if result.refused or any(pin in given() for given in question.refused):  # refused for good: never asked again, also by hand (D-299)
                 self._done([question], connect=False)
                 return
             if result.accepted_for_run and not question.fresh:  # accepted meanwhile (a check the person started always asks) (a test that ran while it was asked): its work is done again, once per certificate
@@ -233,10 +253,13 @@ class CertificateQuestions(QObject):
             dialog.deleteLater()
             if code == QDialog.DialogCode.Accepted:
                 self._accept(group, result.fingerprint, dialog.remember, kept)
+                return
+            for member in group:
+                if not member.by_hand:
+                    self._declined.add((member.trouble.host.lower(), member.trouble.port))
+            if dialog.remember:
+                self._refuse(group, result.fingerprint)
             else:
-                for member in group:
-                    if not member.by_hand:
-                        self._declined.add((member.trouble.host.lower(), member.trouble.port))
                 self._done(group, connect=False)
 
         dialog.finished.connect(answered)
@@ -275,6 +298,26 @@ class CertificateQuestions(QObject):
 
         def failed(error: ChronoMailError) -> None:
             self._done(group, connect=False)
+
+        step()
+
+    def _refuse(self, group: list[_Question], fingerprint: str) -> None:
+        """Do not connect with Don't ask me again: exactly this certificate is refused for good, for every port of the server that showed it,
+        with every account that met it and in the windows of accounts not added yet; never asked about again (D-299)."""
+        steps = [(member, account) for member in group for account in member.accounts]
+        for member in group:
+            pin = f"{member.trouble.host.strip().lower()}:{member.trouble.port}={fingerprint}"
+            for refuse, owner in member.refuses:
+                if owner is None or _open(owner):  # never into a window closed meanwhile
+                    refuse(pin)
+
+        def step(_: object = None) -> None:
+            if not steps:
+                self._done(group, connect=False)
+                return
+            member, account = steps.pop(0)
+            values = TrustParameters(account, member.trouble.host, member.trouble.port, fingerprint)
+            self._backend.ask(ACCOUNT_REFUSE_CERTIFICATE, values, step, lambda error: step(), owner=self)  # an account gone meanwhile: the others
 
         step()
 

@@ -1,9 +1,10 @@
 from dataclasses import dataclass
 
 # --- Version ------------------------------------------------------------
-__version__ = "errors.py 4.4.592"
+__version__ = "errors.py 4.8.665"
 
 # --- Version history ----------------------------------------------------
+# v4.8.665: CertificateTrouble.refused: a certificate refused for good is not asked about (the owner, Q155, D-299)
 # v4.4.592: refused_login: a login Gmail refused says what an app password is and where to make one (D-335)
 # v4.2.441: CertificateError and CertificateTrouble: a certificate that could not be verified names its server, so the window can ask (UR-05, D-299)
 # v2.0.281: RebuildAborted, the person aborted rebuilding an index (D-229)
@@ -56,6 +57,7 @@ class CertificateTrouble:
     kind: str  # pop3, imap, smtp or https
     changed: bool  # a certificate the person accepted was there, and the server now shows another one
     account: str = ""  # the account it was met for (empty: none yet, a new account being tried)
+    refused: bool = False  # the person chose Do not connect with Don't ask me again for exactly this certificate: never asked again
 
 
 class CertificateError(ProtocolError):

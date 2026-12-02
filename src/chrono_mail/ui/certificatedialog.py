@@ -10,9 +10,10 @@ from chrono_mail.ui.forms import part
 from chrono_mail.ui.icons import bundled_icon
 
 # --- Version ------------------------------------------------------------
-__version__ = "certificatedialog.py 4.2.447"
+__version__ = "certificatedialog.py 4.8.665"
 
 # --- Version history ----------------------------------------------------
+# v4.8.665: Don't ask me again counts with Do not connect too: that certificate is refused for good (the owner, Q155, D-299)
 # v4.2.447: the tick starts ticked for a certificate kept before (kept)
 # v4.2.446: Verify certificate opens 740 pixels wide (the owner)
 # v4.2.445: Verify certificate opens 700 pixels wide and is at least 500 (the owner's screen, forms.owner_width)
@@ -73,7 +74,8 @@ def _sentence(text: str) -> str:
 
 class VerifyCertificateDialog(QDialog):
     """Asks whether to connect to a server whose certificate could not be verified (UR-05, D-299): Connect accepts exactly this certificate,
-    until Chrono Mail closes or, with Don't ask me again, for good; Do not connect closes it; Show certificate shows the certificate."""
+    until Chrono Mail closes or, with Don't ask me again, for good; Do not connect refuses it, with Don't ask me again for good; Show
+    certificate shows the certificate."""
 
     def __init__(self, host: str, info: CertificateResult, changed: bool, parent: QWidget | None = None, kept: bool = False) -> None:
         super().__init__(parent)
@@ -112,7 +114,7 @@ class VerifyCertificateDialog(QDialog):
 
     @property
     def remember(self) -> bool:
-        """Don't ask me again: counts only with Connect."""
+        """Don't ask me again: the answer, Connect or Do not connect, holds for good for exactly this certificate (D-299)."""
         return self.dont_ask.isChecked()
 
     def _show_certificate(self) -> None:

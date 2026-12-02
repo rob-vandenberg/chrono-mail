@@ -6,7 +6,9 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QComboBox, QLabel, QLineEdit, QPushButton, QWidget
 
 from chrono_mail.core import CertificateError, CertificateTrouble, ChronoMailError
-from chrono_mail.engine.commands_accounts import ACCOUNT_FORGET_CERTIFICATE, ACCOUNT_TRUST_CERTIFICATE, AccountAddResult, AccountSummary, TrustParameters
+from chrono_mail.engine.commands_accounts import (
+    ACCOUNT_FORGET_CERTIFICATE, ACCOUNT_REFUSE_CERTIFICATE, ACCOUNT_TRUST_CERTIFICATE, AccountAddResult, AccountSummary, TrustParameters,
+)
 from chrono_mail.engine.commands_dav import (
     ACCOUNT_ADD_DAV, DAV_FIND, DAV_FIND_NEW, DAV_LINK, AddDavParameters, FindNewParameters, FindParameters, FoundServer, LinkParameters, web_address,
 )
@@ -21,9 +23,11 @@ from chrono_mail.ui.serverfields import account_line
 from chrono_mail.core.words import counted
 
 # --- Version ------------------------------------------------------------
-__version__ = "calendaraccount.py 4.8.662"
+__version__ = "calendaraccount.py 4.8.665"
 
 # --- Version history ----------------------------------------------------
+# v4.8.665: a certificate refused for good here (Do not connect with Don't ask me again) goes with the new account, or at once with the
+#           mail account chosen in For, and is not asked about again (the owner, Q155, D-299)
 # v4.8.662: Link to leaves the server's address open to change (filled in from the mail account), for a calendar server on its own port (Q28, D-298)
 # v4.6.648: the eye of a separate account's password only while the person edits it (D-365)
 # v4.4.608: For names each mail account by its name and address and what it holds, as Settings > Accounts does (D-346)
@@ -71,6 +75,7 @@ class CalendarFields(QWidget):
         self._found: FoundServer | None = None
         self._finding: bool = False  # a Find runs
         self._fingerprint: str = ""  # a certificate the person accepted in this window, for a new account
+        self._refused: str = ""  # a certificate the person refused for good in this window, for a new account (D-299)
         self.ticked_kinds: frozenset[str] = CALDAV_KINDS  # which folders Additional folders found starts with ticked
         self._typed: tuple[str, str, str] = ("", "", "")  # what the person typed for a separate account (address, user name, password)
         self._was_new: bool = True  # the choice in Link to before the last change
@@ -201,7 +206,38 @@ class CalendarFields(QWidget):
     def _ask_about(self, trouble: CertificateTrouble | None, fresh: bool = False) -> None:
         """A server whose certificate could not be verified: the Verify certificate window asks at once; Connect finds again (D-299)."""
         if trouble is not None:
-            questions_for(self._backend).ask(trouble, self._refind, self, self._keep, kept=self._kept, fresh=fresh)
+            questions_for(self._backend).ask(trouble, self._refind, self, self._keep, kept=self._kept, fresh=fresh, refuse=self._refuse, refused=self._refused_kept)
+
+    def _server_here(self) -> str:
+        """host:port of the address as typed now ("" when its port is no number)."""
+        parts = urllib.parse.urlsplit(web_address(self.url.text()))
+        try:
+            port = parts.port or 443
+        except ValueError:
+            return ""
+        return f"{(parts.hostname or '').lower()}:{port}"
+
+    def _refused_kept(self) -> list[str]:
+        """What is refused for good for this server: with the new account when it is added, or with the mail account chosen in For (D-299)."""
+        if not self._new():
+            chosen = str(self.target.currentData())
+            return [pin for account in self._mail_accounts if account.account_id == chosen for pin in account.refused_certificates]
+        server = self._server_here()
+        return [f"{server}={self._refused}"] if server and self._refused else []
+
+    def _refuse(self, pin: str) -> None:
+        """Do not connect with Don't ask me again: kept with the new account when it is added, or at once with the mail account chosen in For."""
+        server, _, fingerprint = pin.rpartition("=")
+        if server != self._server_here():
+            return  # the address was changed meanwhile: the certificate was for another server
+        if self._new():
+            self._refused = fingerprint
+            if self._fingerprint == fingerprint:
+                self._fingerprint = ""
+            return
+        host, _, port = server.rpartition(":")
+        values = TrustParameters(str(self.target.currentData()), host, int(port), fingerprint)
+        self._backend.ask(ACCOUNT_REFUSE_CERTIFICATE, values, self._kept_changed, lambda error: self._show_problem(str(error)), owner=self)
 
     def _kept(self) -> list[str]:
         """What is kept for this server: with the new account when it is added, or with the mail account chosen in For (D-299)."""
@@ -261,7 +297,7 @@ class CalendarFields(QWidget):
             self._show_problem(str(error))
 
         if self._new():
-            parameters = AddDavParameters(found.url, username, password, self.account_name.text().strip(), dialog.left_out(), self._fingerprint)
+            parameters = AddDavParameters(found.url, username, password, self.account_name.text().strip(), dialog.left_out(), self._fingerprint, refused=self._refused)
             self._backend.ask(ACCOUNT_ADD_DAV, parameters, added, failed, owner=self)
         else:
             link = LinkParameters(str(self.target.currentData()), found.url, dialog.left_out(), found.pin, username, password or None)

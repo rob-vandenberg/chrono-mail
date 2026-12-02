@@ -13,9 +13,11 @@ from chrono_mail.protocols.hangup import connect
 from chrono_mail.core import CertificateError, CertificateTrouble, ConnectionSecurity, ProtocolError
 
 # --- Version ------------------------------------------------------------
-__version__ = "tls.py 4.6.649"
+__version__ = "tls.py 4.8.665"
 
 # --- Version history ----------------------------------------------------
+# v4.8.665: a certificate refused for good (Do not connect with Don't ask me again) is never connected to: CertificateRefused, named in
+#           failure(); with only refused ones for a server, another certificate gets the usual checks and their reason (the owner, Q155, D-299)
 # v4.6.649: a server name that could not be looked up (often no internet) is said in plain words (connection_failed, D-366)
 # v4.4.542: the look at a certificate can be hung up at the end of the program
 # v4.2.441: a server with an accepted certificate that now shows another one is connected when that other one passes the usual checks
@@ -50,21 +52,30 @@ class CertificateChanged(ssl.SSLCertVerificationError):
     """The server shows another certificate than the one the person accepted, and the usual checks do not accept it either."""
 
 
+class CertificateRefused(ssl.SSLCertVerificationError):
+    """The server shows exactly a certificate the person refused for good (Do not connect with Don't ask me again, D-299)."""
+
+
 CHECK_TIMEOUT_SECONDS: float = 15.0
 
 
 class PinnedContext(ssl.SSLContext):
     """Trusts exactly the certificates whose fingerprints are listed: the handshake does not look at the chain or the host name, and the
-    certificate is compared with the list at once. Another certificate is trusted only when the usual checks accept that very certificate
-    (a renewal by a known authority); every other one is refused as changed."""
+    certificate is compared with the list at once. A refused one is never connected to. Another certificate is trusted only when the usual
+    checks accept that very certificate (a renewal by a known authority); every other one is refused as changed, or, when none was accepted
+    for this server, with the reason of the usual checks."""
 
     trusted: frozenset[str]
+    refused: frozenset[str]
     security: ConnectionSecurity
     kind: str
 
-    def __new__(cls, trusted: frozenset[str], security: ConnectionSecurity = ConnectionSecurity.TLS, kind: str = "imap") -> "PinnedContext":
+    def __new__(
+        cls, trusted: frozenset[str], security: ConnectionSecurity = ConnectionSecurity.TLS, kind: str = "imap", refused: frozenset[str] = frozenset(),
+    ) -> "PinnedContext":
         context = super().__new__(cls, ssl.PROTOCOL_TLS_CLIENT)
         context.trusted = trusted
+        context.refused = refused
         context.security = security
         context.kind = kind
         context.check_hostname = False
@@ -85,11 +96,24 @@ class PinnedContext(ssl.SSLContext):
         der = wrapped.getpeercert(binary_form=True)
         if der is not None and fingerprint(der) in self.trusted:
             return wrapped
+        if der is not None and fingerprint(der) in self.refused:
+            wrapped.close()
+            refused = CertificateRefused(1, "The person chose not to connect with this certificate")
+            refused.verify_message = "you chose Do not connect for this certificate"
+            raise refused
         host = server_hostname.decode("ascii", "replace") if isinstance(server_hostname, bytes) else server_hostname
         try:
             port = int(wrapped.getpeername()[1])
         except (OSError, IndexError, TypeError, ValueError):
             port = 0
+        if not self.trusted and self.refused:  # only refused ones for this server: this other certificate gets the usual checks, and is asked about as any (D-299)
+            problem = _usual_problem(host, port, self.security, self.kind, fingerprint(der)) if der is not None and host and port else UNVERIFIED
+            if problem is None:
+                return wrapped
+            wrapped.close()
+            unverified = ssl.SSLCertVerificationError(1, problem)
+            unverified.verify_message = problem
+            raise unverified
         if der is not None and host and port and _passes_usual_checks(host, port, self.security, self.kind, fingerprint(der)):
             return wrapped
         wrapped.close()
@@ -102,30 +126,41 @@ _PASSED: set[tuple[str, int, str]] = set()  # (host, port, fingerprint) the usua
 _PASSED_LOCK: threading.Lock = threading.Lock()
 
 
-def _passes_usual_checks(host: str, port: int, security: ConnectionSecurity, kind: str, shown: str) -> bool:
-    """Would the usual checks accept exactly the certificate with this fingerprint? Asked over a connection of its own (nothing is sent that
-    could log in), and only when the server shows a certificate the person did not accept; a yes is remembered for this run."""
+UNVERIFIED: str = "the certificate could not be verified"
+
+
+def _usual_problem(host: str, port: int, security: ConnectionSecurity, kind: str, shown: str) -> str | None:
+    """Why the usual checks refuse exactly the certificate with this fingerprint; None: they accept it. Asked over a connection of its own
+    (nothing is sent that could log in), and only when the server shows a certificate the person did not accept; a yes is remembered for this run."""
     with _PASSED_LOCK:
         if (host.lower(), port, shown) in _PASSED:
-            return True
+            return None
     try:
         sock = _handshake(host, port, security, kind, ssl.create_default_context(), CHECK_TIMEOUT_SECONDS)
+    except ssl.SSLCertVerificationError as error:
+        return error.verify_message or UNVERIFIED
     except (OSError, ssl.SSLError, ProtocolError):
-        return False
+        return UNVERIFIED
     try:
         der = sock.getpeercert(binary_form=True)
     finally:
         sock.close()
     if der is None or fingerprint(der) != shown:
-        return False
+        return UNVERIFIED
     with _PASSED_LOCK:
         _PASSED.add((host.lower(), port, shown))
-    return True
+    return None
 
 
-def context_for(trusted: frozenset[str], security: ConnectionSecurity = ConnectionSecurity.TLS, kind: str = "imap") -> ssl.SSLContext | None:
-    """The context a client must use for a server with accepted certificates; None when there are none (the normal checks apply)."""
-    return PinnedContext(trusted, security, kind) if trusted else None
+def _passes_usual_checks(host: str, port: int, security: ConnectionSecurity, kind: str, shown: str) -> bool:
+    return _usual_problem(host, port, security, kind, shown) is None
+
+
+def context_for(
+    trusted: frozenset[str], security: ConnectionSecurity = ConnectionSecurity.TLS, kind: str = "imap", refused: frozenset[str] = frozenset(),
+) -> ssl.SSLContext | None:
+    """The context a client must use for a server with accepted or refused certificates; None when there are none (the normal checks apply)."""
+    return PinnedContext(trusted, security, kind, refused) if trusted or refused else None
 
 
 def unchecked_context() -> ssl.SSLContext:
@@ -145,8 +180,11 @@ def client_context(security: ConnectionSecurity, given: ssl.SSLContext | None) -
 
 def failure(error: ssl.SSLCertVerificationError, host: str, port: int, security: ConnectionSecurity, kind: str) -> CertificateError:
     """The error that names the server whose certificate could not be verified, so the window can show it and ask (D-299)."""
-    reason = error.verify_message or "the certificate could not be verified"
-    trouble = CertificateTrouble(host, port, "starttls" if security is ConnectionSecurity.STARTTLS else "tls", kind, isinstance(error, CertificateChanged))
+    reason = error.verify_message or UNVERIFIED
+    refused = isinstance(error, CertificateRefused)
+    trouble = CertificateTrouble(host, port, "starttls" if security is ConnectionSecurity.STARTTLS else "tls", kind, isinstance(error, CertificateChanged), refused=refused)
+    if refused:
+        return CertificateError(f"Not connected to {host}: you chose Do not connect for its certificate (Edit account > Forget certificates takes that back)", trouble)
     return CertificateError(f"The server's certificate could not be verified: {reason}", trouble)
 
 

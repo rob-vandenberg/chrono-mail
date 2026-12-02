@@ -46,9 +46,10 @@ from chrono_mail.core.words import counted
 
 from chrono_mail.ui.infomark import InfoMark, info_marks
 # --- Version ------------------------------------------------------------
-__version__ = "accountedit.py 4.6.648"
+__version__ = "accountedit.py 4.8.665"
 
 # --- Version history ----------------------------------------------------
+# v4.8.665: the certificates line counts the refused ones too; Forget certificates forgets both (the owner, Q155, D-299)
 # v4.6.648: a stored password or client secret shows as 16 dots, which are never sent; nothing stored: an empty field (D-365)
 # v4.6.646: a Google account: Client ID and Client secret on the General tab, below Google account; Save changes them for every Google
 #           account of the same Google address (B-34, D-364)
@@ -166,6 +167,7 @@ class AccountEditDialog(QDialog):
         self.outgoing_username, self.outgoing_password = fields.outgoing_username, fields.outgoing_password
         self.test_button: QPushButton = part(form, QPushButton, "testConnection")
         self.trusted: list[str] = list(account.trusted_certificates)
+        self.refused: list[str] = list(account.refused_certificates)  # refused for good: Do not connect with Don't ask me again (D-299)
         self.certificates_label: QLabel = part(form, QLabel, "certificates")
         self.forget_certificates_button: QPushButton = part(form, QPushButton, "forgetCertificates")
         self._show_certificates()
@@ -519,17 +521,34 @@ class AccountEditDialog(QDialog):
         return SetFolders(self._account.account_id, tuple(show), tuple(hide), tuple(roles))
 
     def _show_certificates(self) -> None:
-        count = len(self.trusted)
-        self.certificates_label.setText(
-            f"{counted(count, 'server certificate')} accepted for this account. Each is trusted only for the server it was accepted for, and only exactly that certificate; when that server shows another one, Chrono Mail asks again."
-            if count else "No server certificate was accepted for this account: the usual checks apply."
-        )
-        self.forget_certificates_button.setEnabled(count > 0)
+        count, refused = len(self.trusted), len({pin.rpartition('=')[2] for pin in self.refused})  # a refusal holds at every port of its server: counted once
+        if count and refused:
+            text = f"{counted(count, 'server certificate')} accepted and {counted(refused, 'server certificate')} refused for this account."
+        elif count:
+            text = f"{counted(count, 'server certificate')} accepted for this account."
+        elif refused:
+            text = f"{counted(refused, 'server certificate')} refused for this account."
+        else:
+            text = "No server certificate was accepted or refused for this account: the usual checks apply."
+        if count or refused:
+            text += " Each answer holds only for the server it was given for, and only for exactly that certificate; when that server shows another one, Chrono Mail asks again."
+        self.certificates_label.setText(text)
+        self.forget_certificates_button.setEnabled(count + refused > 0)
 
     def _ask_about(self, trouble: CertificateTrouble | None, again: Callable[[], None], fresh: bool = False) -> None:
         """A server whose certificate could not be verified: the Verify certificate window asks at once; Connect does the work again (D-299)."""
         if trouble is not None:
-            questions_for(self._backend).ask(trouble, again, self, self._keep, kept=lambda: self.trusted, fresh=fresh)
+            questions_for(self._backend).ask(
+                trouble, again, self, self._keep, kept=lambda: self.trusted, fresh=fresh, refuse=self._refused_now, refused=lambda: self.refused,
+            )
+
+    def _refused_now(self, pin: str) -> None:
+        """Do not connect with Don't ask me again: the account refuses it (the questions keep it there); the line here follows (D-299)."""
+        if pin not in self.refused:
+            self.refused.append(pin)
+        if pin in self.trusted:
+            self.trusted.remove(pin)  # refusing it takes back accepting it
+        self._show_certificates()
 
     def _keep(self, pin: str, keep: bool) -> None:
         """Don't ask me again: the certificate is kept with this account for good (or, Connect without it, taken back), and the list of accepted
@@ -539,6 +558,7 @@ class AccountEditDialog(QDialog):
 
         def done(result: AccountSummary) -> None:
             self.trusted = list(result.trusted_certificates)
+            self.refused = list(result.refused_certificates)
             self._show_certificates()
 
         command = ACCOUNT_TRUST_CERTIFICATE if keep else ACCOUNT_FORGET_CERTIFICATE
@@ -548,13 +568,14 @@ class AccountEditDialog(QDialog):
         self.result_label.setText(f"<span style='{red_style()}'>{html.escape(str(error))}</span>")
 
     def _forget_certificates(self) -> None:
-        if QMessageBox.question(self, "Accepted certificates", "Forget every accepted certificate of this account? Servers with such certificates can no longer be reached until you accept them again.") != QMessageBox.StandardButton.Yes:
+        if QMessageBox.question(self, "Certificates", "Forget every accepted and refused certificate of this account? Servers with such certificates can no longer be reached until you accept them again, and a refused one is asked about again.") != QMessageBox.StandardButton.Yes:
             return
 
         def done(result: AccountSummary) -> None:
             self.trusted = []
+            self.refused = []
             self._show_certificates()
-            self.result_label.setText("The accepted certificates were forgotten.")
+            self.result_label.setText("The certificates were forgotten.")
 
         self._backend.ask(ACCOUNT_FORGET_CERTIFICATES, AccountParameters(self._account.account_id), done, self._certificate_failed, owner=self)
 
