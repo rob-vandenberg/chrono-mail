@@ -8,9 +8,10 @@ from chrono_mail.engine.rule_engine import RuleReport, Subject, apply_rules, app
 from chrono_mail.engine.session import Engine, quiet_command
 
 # --- Version ------------------------------------------------------------
-__version__ = "commands_rules.py 4.2.453"
+__version__ = "commands_rules.py 4.8.664"
 
 # --- Version history ----------------------------------------------------
+# v4.8.664: apply_to_new(out_of_junk=True) for Not junk: no rule puts the message back in Junk (the owner, Q154, D-238)
 # v4.2.453: every change of the rules file holds engine.rules_lock (a folder rename moves rules meanwhile, D-302)
 # v2.1.311: every command says what it is doing (doing=): the busy bar names what runs
 # v1.9.271: R-19: typed rule.list, -add, -edit, -remove, -enable, -move, -run
@@ -213,14 +214,15 @@ def replace_enabled(rule: Rule) -> Rule:
     return Rule(rule.rule_id, rule.name, rule.conditions, rule.actions, rule.match, True, rule.accounts)
 
 
-def apply_to_new(engine: Engine, mailbox: Mailbox, references: list[MessageRef]) -> RuleReport:
-    """The rules for messages that have just arrived. Never raises: rules must not stand in the way of mail."""
+def apply_to_new(engine: Engine, mailbox: Mailbox, references: list[MessageRef], out_of_junk: bool = False) -> RuleReport:
+    """The rules for messages that have just arrived. Never raises: rules must not stand in the way of mail. out_of_junk: taken out of Junk
+    by the person (Not junk): no rule puts them back in the Junk folder (D-238)."""
     report = RuleReport()
     try:
         rule_set = load_rules(engine.directories.rules_file)
         if not rule_set.rules or not references:
             return report
-        return apply_rules(mailbox, rule_set.rules, references)
+        return apply_rules(mailbox, rule_set.rules, references, out_of_junk=out_of_junk)
     except (ConfigurationError, OSError) as error:
         report.failed.append(f"The rules could not be applied: {error}")
         return report

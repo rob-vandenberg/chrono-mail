@@ -8,9 +8,11 @@ from chrono_mail.index import html_to_text
 from chrono_mail.mime import Address, ParsedMessage, header_values, parse_message
 
 # --- Version ------------------------------------------------------------
-__version__ = "rule_engine.py 4.2.417"
+__version__ = "rule_engine.py 4.8.664"
 
 # --- Version history ----------------------------------------------------
+# v4.8.664: apply_rules(out_of_junk=True): after Not junk, a rule's Mark as junk and Move to the Junk folder are skipped for that message;
+#           its other actions run (the owner, Q154, D-238)
 # v4.2.417: header_values is the one of mime (the index reads the delivery headers too, D-220)
 # v2.1.308: RuleReport.placed: where each message is after the rules (Not junk tells where it went, D-238)
 # v0.5.136: Tags: the condition tag is / is not, the actions add_tag and remove_tag; a later rule sees the tags an earlier one gave
@@ -152,9 +154,24 @@ def execute_action(mailbox: Mailbox, reference: MessageRef, action: Action) -> M
     return reference
 
 
-def apply_rules(mailbox: Mailbox, rules: tuple[Rule, ...], references: list[MessageRef], report: RuleReport | None = None) -> RuleReport:
+def _to_junk(mailbox: Mailbox, action: Action) -> bool:
+    """Does this action put the message in the Junk folder? A folder that does not exist yet is never the Junk folder (and is not made here)."""
+    if action.type == "mark_junk":
+        return True
+    if action.type != "move_to":
+        return False
+    try:
+        return mailbox.folder(action.value) == mailbox.role_folder(FolderRole.JUNK)
+    except ChronoMailError:
+        return False
+
+
+def apply_rules(
+    mailbox: Mailbox, rules: tuple[Rule, ...], references: list[MessageRef], report: RuleReport | None = None, out_of_junk: bool = False,
+) -> RuleReport:
     """Run the rules (in order) on these messages. The first rule that says stop ends the rules for that message.
-    A failure with one message or one action is reported and the rest goes on."""
+    A failure with one message or one action is reported and the rest goes on. out_of_junk: the person just took these messages out of
+    Junk (Not junk): a rule's action that would put them back in the Junk folder is skipped, the person's choice wins (D-238)."""
     outcome = report if report is not None else RuleReport()
     account_id = mailbox.account_id
     active = tuple(rule for rule in rules if applies_to(rule, account_id))
@@ -177,6 +194,8 @@ def apply_rules(mailbox: Mailbox, rules: tuple[Rule, ...], references: list[Mess
                 if action.type == "stop":
                     stop = True
                     break
+                if out_of_junk and _to_junk(mailbox, action):
+                    continue
                 try:
                     reference = execute_action(mailbox, reference, action)
                     outcome.actions += 1

@@ -13,9 +13,10 @@ from chrono_mail.mime import parse_message
 from chrono_mail.store import MessageNotFoundError
 
 # --- Version ------------------------------------------------------------
-__version__ = "commands_actions.py 2.2.313"
+__version__ = "commands_actions.py 4.8.664"
 
 # --- Version history ----------------------------------------------------
+# v4.8.664: Not junk: no rule puts the message back in the Junk folder; the person's choice wins (the owner, Q154, D-238)
 # v2.2.313: Mark all as read with undo: the messages it marked are noted, so Undo makes them unread again (B-18)
 # v2.1.311: every command says what it is doing (doing=): the busy bar names what runs
 # v2.1.308: Junk and Not junk teach the junk filter; Not junk runs the rules on the message, so it goes where they would have put it (D-238)
@@ -161,7 +162,7 @@ def not_junk_one(mailbox: Mailbox, reference: MessageRef) -> JunkResult:
     moved = mailbox.move(reference, mailbox.role_folder(FolderRole.INBOX))
     arrived = _arrived_for(mailbox, moved)
     try:
-        ruled = apply_to_new(mailbox.engine, arrived, [moved])  # where the rules would have put it when it came in (D-238)
+        ruled = apply_to_new(mailbox.engine, arrived, [moved], out_of_junk=True)  # where the rules would put it, never back in Junk (D-238)
     finally:
         if arrived is not mailbox:
             arrived.let_go()  # open_mailbox lets go of its own mailbox only
