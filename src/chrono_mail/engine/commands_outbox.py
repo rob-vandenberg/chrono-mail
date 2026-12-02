@@ -15,9 +15,10 @@ from chrono_mail.store import MessageNotFoundError, Properties, StoredMessage
 from chrono_mail.sync import file_sent_again, send_stored
 
 # --- Version ------------------------------------------------------------
-__version__ = "commands_outbox.py 4.4.621"
+__version__ = "commands_outbox.py 4.8.666"
 
 # --- Version history ----------------------------------------------------
+# v4.8.666: a message held back by a certificate the person refused for good is skipped (skipped, skipped_accounts), never a failure (D-299)
 # v4.4.621: A message taken back keeps the pictures inside its text (D-353; the problem of 3.6.358)
 # v4.4.542: at the end of the program the mail being sent finishes and the next one stays in the Outbox
 # v4.2.451: senders: only the messages sent from these accounts; the others wait (an account left out of Send and Receive, D-059)
@@ -55,6 +56,8 @@ class SendOutboxResult:
     failed: tuple[str, ...]
     failed_accounts: tuple[str, ...] = ()  # per failure, the id of the account it was sent from ("" when not known)
     certificates: tuple[CertificateTrouble, ...] = ()  # the servers whose certificate could not be verified, each once per account: the window asks (D-299)
+    skipped: tuple[str, ...] = ()  # not sent by the person's own choice (a certificate refused for good): it waits in the Outbox, never an error (D-299)
+    skipped_accounts: tuple[str, ...] = ()  # per skipped message, the id of the account it is sent from
 
 
 def _recipients(parsed_to: tuple[str, ...]) -> tuple[str, ...]:
@@ -80,6 +83,8 @@ def mail_send_outbox(engine: Engine, parameters: SendOutboxParameters) -> SendOu
     failed: list[str] = []
     failed_accounts: list[str] = []
     certificates: list[CertificateTrouble] = []
+    skipped: list[str] = []
+    skipped_accounts: list[str] = []
 
     def fail(account_id: str, text: str) -> None:
         failed.append(text)
@@ -168,6 +173,9 @@ def mail_send_outbox(engine: Engine, parameters: SendOutboxParameters) -> SendOu
                         fail(account_id, f"{parsed.subject}: it was sent; {LIST_COULD_NOT_FOLLOW.format(error=str(error) or type(error).__name__)}")
                     if outcome.warning:
                         fail(account_id, f"{parsed.subject}: {outcome.warning}")
+                elif outcome is not None and outcome.certificate is not None and outcome.certificate.refused:
+                    skipped.append(f"{parsed.subject}: {outcome.error} (it stays in the Outbox)")
+                    skipped_accounts.append(account_id)
                 elif outcome is not None:
                     fail(account_id, f"{parsed.subject}: {outcome.error} (it stays in the Outbox)")
                     trouble = outcome.certificate
@@ -175,7 +183,7 @@ def mail_send_outbox(engine: Engine, parameters: SendOutboxParameters) -> SendOu
                         certificates.append(replace(trouble, account=account_id))
                 if counted[account_id] == totals[account_id]:
                     engine.activity(account_id, "send", "Disconnected", None, None)
-    return SendOutboxResult(sent, tuple(failed), tuple(failed_accounts), tuple(certificates))
+    return SendOutboxResult(sent, tuple(failed), tuple(failed_accounts), tuple(certificates), tuple(skipped), tuple(skipped_accounts))
 
 
 def _properties(mailbox: Mailbox, reference: MessageRef) -> Properties:

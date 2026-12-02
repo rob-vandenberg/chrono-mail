@@ -19,9 +19,10 @@ from chrono_mail.sync import send_and_file
 from chrono_mail.core import written_address
 
 # --- Version ------------------------------------------------------------
-__version__ = "commands_schedule.py 4.4.621"
+__version__ = "commands_schedule.py 4.8.666"
 
 # --- Version history ----------------------------------------------------
+# v4.8.666: a send held back by a certificate the person refused for good is skipped (skipped), never a failure (D-299)
 # v4.4.621: A scheduled message taken back keeps the pictures inside its text (D-353)
 # v4.4.542: at the end of the program the mail being sent finishes and the next one waits
 # v4.2.441: mail.send-due names each server whose certificate could not be verified (certificates), so the window asks (D-299)
@@ -331,6 +332,7 @@ class SendDueResult:
     waiting: int
     line: ScheduledInfo | None = None  # a message named: its line as it is now (a repeating one waits for its next send); None: it no longer waits
     certificates: tuple[CertificateTrouble, ...] = ()  # the servers whose certificate could not be verified, each once per account (D-299)
+    skipped: tuple[str, ...] = ()  # not sent by the person's own choice (a certificate refused for good): never an error (D-299)
 
 
 def _outgoing(sender: AccountSettings, parsed: ParsedMessage) -> OutgoingMessage:
@@ -351,6 +353,7 @@ def mail_send_due(engine: Engine, parameters: SendDueParameters) -> SendDueResul
     now, sent, waiting = engine.clock(), 0, 0
     failed: list[str] = []
     certificates: list[CertificateTrouble] = []
+    skipped: list[str] = []
     line: ScheduledInfo | None = None
     for members in _places(engine, parameters.account):
         with open_mailbox(engine, members[0].account.account_id) as mailbox:
@@ -369,7 +372,7 @@ def mail_send_due(engine: Engine, parameters: SendDueParameters) -> SendDueResul
                     _unreadable(engine, mailbox, reference.store_id, error, failed)
                     continue
                 if _notes(parsed).get(KIND) == "recurring":
-                    more_sent, more_waiting = _send_repeat(engine, members, mailbox, reference, parameters.message is not None, now, failed, certificates)
+                    more_sent, more_waiting = _send_repeat(engine, members, mailbox, reference, parameters.message is not None, now, failed, certificates, skipped)
                     sent, waiting = sent + more_sent, waiting + more_waiting
                     continue
                 due = _due_time(parsed)  # the message itself is the truth
@@ -418,11 +421,16 @@ def mail_send_due(engine: Engine, parameters: SendDueParameters) -> SendDueResul
                     _mark_replied(mailbox, parsed)
                 else:
                     _keep_reply_link(mailbox, outcome.reference, parsed)
-                    failed.append(f"{parsed.subject}: {outcome.error} (it stays in the Outbox and is tried again at the next refresh that sends)")
+                    (skipped if _refused(outcome.certificate) else failed).append(f"{parsed.subject}: {outcome.error} (it stays in the Outbox and is tried again at the next refresh that sends)")
                     _named(certificates, outcome.certificate, sender)
             if named and parameters.message:
                 line = _line(members, mailbox, parameters.message)
-    return SendDueResult(sent, tuple(failed), waiting, line, tuple(certificates))
+    return SendDueResult(sent, tuple(failed), waiting, line, tuple(certificates), tuple(skipped))
+
+
+def _refused(trouble: CertificateTrouble | None) -> bool:
+    """A certificate the person refused for good: the send is skipped by their own choice, never an error (D-299)."""
+    return trouble is not None and trouble.refused
 
 
 def _named(certificates: list[CertificateTrouble], trouble: CertificateTrouble | None, sender: AccountSettings | None) -> None:
@@ -439,7 +447,7 @@ MAIL_SEND_DUE: TypedCommand[SendDueParameters, SendDueResult] = TypedCommand("ma
 
 def _send_repeat(
     engine: Engine, members: list[AccountSettings], mailbox: Mailbox, reference: MessageRef, forced: bool, now: float, failed: list[str],
-    certificates: list[CertificateTrouble] | None = None,
+    certificates: list[CertificateTrouble] | None = None, skipped: list[str] | None = None,
 ) -> tuple[int, int]:
     """Send a repeating message whose time has come (or now, when forced), as (sent, waiting). The pattern stays in the Scheduled
     folder and records in itself how far the series is: the timetable moves on before the server is asked, so a crash can lose
@@ -480,7 +488,7 @@ def _send_repeat(
             except ChronoMailError as problem:  # without its progress written first a crash could send it twice: not sent now
                 failed.append(f"{parsed.subject}: it is not sent now, because its progress could not be written: {problem}")
                 return 0, 0
-        error, handed_over = "", False
+        error, handed_over, refused = "", False, False
         sent_reference: MessageRef | None = None  # where the message the server took is now
         try:
             with engine.outbox_lock:  # its copy in the Outbox is sent by this send only (RV-109)
@@ -493,6 +501,7 @@ def _send_repeat(
                 sent_reference = outcome.reference if outcome.sent else None
                 if not outcome.sent:  # the series tries this send again itself: its copy must not wait in the Outbox to be sent as well (RV-123)
                     error = outcome.error or "the server refused the message"
+                    refused = _refused(outcome.certificate)
                     if certificates is not None:
                         _named(certificates, outcome.certificate, sender)
                     try:
@@ -516,7 +525,7 @@ def _send_repeat(
         if not error:
             after = replace(moved, sent=moved.sent + 1, last_sent=int(now), last_error="")
         else:
-            failed.append(f"{parsed.subject}: {error}")
+            (skipped if refused and skipped is not None else failed).append(f"{parsed.subject}: {error}")
             if handed_over:
                 after = replace(moved, last_error=error)  # the Outbox sends it: the series goes on to the next send
             elif forced:

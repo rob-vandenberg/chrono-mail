@@ -25,9 +25,11 @@ from chrono_mail.ui.statusreport import StatusReport
 from chrono_mail.core.words import counted
 
 # --- Version ------------------------------------------------------------
-__version__ = "mailchecking.py 4.6.649"
+__version__ = "mailchecking.py 4.8.666"
 
 # --- Version history ----------------------------------------------------
+# v4.8.666: a server whose certificate the person refused for good is skipped: its row ends as skipped, the Log says why; never in Errors,
+#           never a red status line (receiving, sending, scheduled sends, the calendar sync, a message window's Send; D-299)
 # v4.6.649: the status line after a mail check names the one account that failed, or gives each error once with the number of accounts;
 #           a click on it opens the Operations window at the Errors tab (D-366)
 # v4.4.608: a calendars row is named by the account's own name and what it holds: "Rob (Google Calendar)" (D-346)
@@ -399,6 +401,8 @@ class MailChecking(QObject):
             sent, failed, accounts = result.sent, result.failed, result.failed_accounts
             for position, text in enumerate(failed):
                 self._finish_operation(accounts[position] if position < len(accounts) else "", "send", text)
+            for position, text in enumerate(result.skipped):  # the person's own choice: never an error (D-299)
+                self.operations.skip(result.skipped_accounts[position] if position < len(result.skipped_accounts) else "", "send", text)
             for trouble in result.certificates:  # Connect sends that account's Outbox again (D-299)
                 self._ask_about(trouble, lambda account=trouble.account: self.send_outbox(account=account or None))
             self.operations.finish_all("send")
@@ -427,7 +431,11 @@ class MailChecking(QObject):
 
     def ask_after_send(self, trouble: CertificateTrouble, message_id: str) -> None:
         """A message window's Send stopped by the outgoing server's certificate: the message waits in the Outbox, and the Verify certificate
-        window asks now the message window has closed; Connect sends exactly that message (D-299)."""
+        window asks now the message window has closed; Connect sends exactly that message (D-299). A certificate the person refused for good
+        is their own choice: said plainly, never as an error, and never asked about."""
+        if trouble.refused:
+            self._status.show(f"The message waits in your Outbox: you chose Do not connect for the certificate of {trouble.host}")
+            return
         self._status.show(f"The message waits in your Outbox: the certificate of {trouble.host} could not be verified", error=True)
         questions_for(self._backend).ask(trouble, lambda: self.send_outbox(manual=True, account=trouble.account or None, message=message_id), by_person=True)
 
@@ -522,6 +530,12 @@ class MailChecking(QObject):
 
         def make_failed(account_id: str) -> Callable[[ChronoMailError], None]:
             def failed(error: ChronoMailError) -> None:
+                if isinstance(error, CertificateError) and error.trouble.refused:  # the person's own choice: skipped, never an error (D-299)
+                    self.operations.skip(account_id, "receive", str(error))
+                    remaining.discard(account_id)
+                    if not remaining:
+                        finish()
+                    return
                 if isinstance(error, CertificateError):  # Connect checks that account again (D-299)
                     self._ask_about(with_account(error.trouble, account_id), lambda: self.check_accounts({account_id}, first_fill=first_fill))
                 problems.append((account_id, str(error)))
@@ -723,7 +737,10 @@ class MailChecking(QObject):
                 (sent, f"{sent} sent to the server"), (recoloured, f"{counted(recoloured, 'colour')} changed"),
             ) if count]
             summary = f"{CALENDARS_WORDS}: " + ", ".join(parts) if parts else f"{CALENDARS_WORDS} are up to date"
-            for row in rows:  # each account's row: done, or its error in the Errors tab (D-344)
+            for row in rows:  # each account's row: done, skipped by the person's choice (D-299), or its error in the Errors tab (D-344)
+                if row.skipped:
+                    self.operations.skip(row.account, "calendars", row.skipped)
+                    continue
                 trouble = list(row.errors) or list(row.colour_errors)
                 self._finish_operation(row.account, "calendars", "; ".join(trouble) if trouble else None)
             for account in accounts:
@@ -744,7 +761,10 @@ class MailChecking(QObject):
             self.dav_syncing = False
             self._calendar_buttons(True)
             for account in accounts:
-                self._finish_operation(account, "calendars", str(error))  # in the Operations window (D-344)
+                if isinstance(error, CertificateError) and error.trouble.refused:  # the person's own choice: never an error (D-299)
+                    self.operations.skip(account, "calendars", str(error))
+                else:
+                    self._finish_operation(account, "calendars", str(error))  # in the Operations window (D-344)
             if isinstance(error, CertificateError):
                 self._ask_about(error.trouble, lambda: self.sync_calendars(only, manual, receive_only))
             ended()

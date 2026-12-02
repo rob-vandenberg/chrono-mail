@@ -33,9 +33,10 @@ from chrono_mail.ui.scale import wpx
 from chrono_mail.ui.windowstate import restore_geometry, save_geometry
 
 # --- Version ------------------------------------------------------------
-__version__ = "operations.py 4.4.615"
+__version__ = "operations.py 4.8.666"
 
 # --- Version history ----------------------------------------------------
+# v4.8.666: skip: a row ends as skipped by the person's own choice (a certificate refused for good): no error, the Log says why (D-299)
 # v4.4.615: the Operations tab says "Nothing has run yet. Refresh sends and receives your mail." while it has no rows, like the Errors tab
 # v4.2.466: a moving bar looks like Qt's own again: the style's framed blue bar with light stripes sliding through it, drawn by the
 #           program at 20 steps a second (draw_moving_bar); a window's bar keeps its shape when it starts counting
@@ -59,6 +60,7 @@ MAXIMUM_LOG_LINES: int = 5000  # the log is kept only while the program runs
 WAITING: str = "Waiting"
 DONE: str = "Done"
 FAILED: str = "Failed"
+SKIPPED: str = "Skipped"
 BUSY_PIECE: float = 0.3  # the share of the bar the moving piece takes while the end is not known
 BUSY_STEP_MS: int = 50  # 20 steps a second: fluent enough for a busy bar, and every step redraws (the owner, 4.2.464)
 BUSY_STEPS: int = 30  # steps from one end to the other: one pass takes 1.5 s
@@ -358,6 +360,13 @@ class OperationRow(QFrame):
         self.step_label.setText(f"{FAILED}: {error}" if error is not None else DONE)
         self.bar.show_full()
 
+    def skip(self, why: str) -> None:
+        """Not done by the person's own choice: done, never failed (D-299)."""
+        self.finished, self.failed = True, False
+        self.step = SKIPPED
+        self.step_label.setText(f"{SKIPPED}: {why}")
+        self.bar.show_full()
+
 
 class ErrorRow(QFrame):
     """One error: the account in bold, the error under it and the time."""
@@ -480,6 +489,18 @@ class OperationsWindow(QDialog):
             return
         row.finish(error)
         self._log(row, f"{FAILED}: {error}" if error is not None else DONE)
+
+    def skip(self, account_id: str, direction: str, why: str) -> None:
+        """An account was not connected by the person's own choice (a certificate refused for good): no error, the Log says why (D-299)."""
+        key = (account_id, direction)
+        row = self._rows.get(key)
+        if row is None and direction == "send" and account_id:  # a send has no row before its first step
+            self.add(account_id, direction)
+            row = self._rows.get(key)
+        if row is None or row.finished:
+            return
+        row.skip(why)
+        self._log(row, f"{SKIPPED}: {why}")
 
     def finish_all(self, direction: str) -> None:
         """Every row of this kind that is still at work is done (a send ends for every account at once)."""

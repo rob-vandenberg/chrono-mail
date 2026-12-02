@@ -18,9 +18,10 @@ from chrono_mail.ui.colours import red
 from chrono_mail.ui.columns import SCHEDULED_FOLDER_PATH
 
 # --- Version ------------------------------------------------------------
-__version__ = "scheduledpanel.py 3.6.373"
+__version__ = "scheduledpanel.py 4.8.666"
 
 # --- Version history ----------------------------------------------------
+# v4.8.666: Send now of a message held back by a certificate the person refused for good says why, plainly, never "Sent" (D-299)
 # v3.6.373: built from the form settings_scheduled.ui (parts, texts, layout; D-276); nothing visible changed
 # v3.6.354: Chrono Mail's own folders' names written once (CR-36)
 # v3.6.350: an error text inside markup is escaped: a server's or a file's words are never drawn as markup (D-259)
@@ -232,6 +233,8 @@ class ScheduledPanel(QWidget):
             self._remove_line(message_id)
         if result.failed:
             self._failed(ChronoMailError("; ".join(result.failed)))
+        elif result.skipped:  # the person's own choice: said plainly, never as an error (D-299)
+            self.status.setText("Not sent: " + "; ".join(result.skipped))
         else:
             self.status.setText("Sent")
 

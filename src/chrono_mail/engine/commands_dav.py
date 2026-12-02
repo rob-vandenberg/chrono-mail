@@ -24,9 +24,10 @@ from chrono_mail.protocols.tls import inspect_certificate, valid_fingerprint
 from chrono_mail.sync.davsync import forget_collection, matching_collection, sync_dav, unsent_changes
 
 # --- Version ------------------------------------------------------------
-__version__ = "commands_dav.py 4.8.665"
+__version__ = "commands_dav.py 4.8.666"
 
 # --- Version history ----------------------------------------------------
+# v4.8.666: a certificate the person refused for good skips the account (skipped), never an error (D-299)
 # v4.8.665: the calendar server's client never connects to a certificate refused for good; account.add-dav keeps one refused in the
 #           window of the new account (refused) (the owner, Q155, D-299)
 # v4.7.658: a Google calendar account reaches Google Tasks too (GoogleDavClient); a missing tasks permission or API is said in the refresh (B-14, D-370)
@@ -185,6 +186,7 @@ class DavSyncSummary:
     certificate: CertificateTrouble | None = None  # its server's certificate could not be verified: nothing was synchronised (D-299)
     recoloured: int = 0  # events of a Google calendar whose colour changed (D-337)
     colour_errors: tuple[str, ...] = ()  # what went wrong with Google's event colours; the calendars themselves were synchronised (D-337)
+    skipped: str = ""  # not synchronised by the person's own choice (a certificate refused for good): why, never an error (D-299)
 
 
 def keep_looks(engine: Engine, account_id: str, before: Mapping[str, CollectionLook | None], after: Mapping[str, CollectionLook | None]) -> None:
@@ -289,6 +291,8 @@ def _sync_or_name(engine: Engine, settings: AccountSettings, receive_only: bool 
         return _sync_account(engine, settings, receive_only)
     except CertificateError as error:
         account_id = settings.account.account_id
+        if error.trouble.refused:
+            return DavSyncSummary(account_id, 0, 0, 0, 0, 0, 0, 0, (), skipped=str(error))
         return DavSyncSummary(account_id, 0, 0, 0, 0, 0, 0, 0, (str(error),), certificate=replace(error.trouble, account=account_id))
 
 
