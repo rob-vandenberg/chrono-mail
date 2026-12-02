@@ -33,9 +33,11 @@ from chrono_mail.ui.scale import wpx
 from chrono_mail.ui.windowstate import restore_geometry, save_geometry
 
 # --- Version ------------------------------------------------------------
-__version__ = "operations.py 4.8.666"
+__version__ = "operations.py 4.8.667"
 
 # --- Version history ----------------------------------------------------
+# v4.8.667: show_quietly and show_in_front tell the system at every show whether the window may take the keyboard: Qt reads its mark
+#           only when the window is first made, so after a Refresh had opened it, every later "quiet" show took the keyboard (the owner)
 # v4.8.666: skip: a row ends as skipped by the person's own choice (a certificate refused for good): no error, the Log says why (D-299)
 # v4.4.615: the Operations tab says "Nothing has run yet. Refresh sends and receives your mail." while it has no rows, like the Errors tab
 # v4.2.466: a moving bar looks like Qt's own again: the style's framed blue bar with light stripes sliding through it, drawn by the
@@ -439,6 +441,28 @@ class OperationsWindow(QDialog):
             restore_geometry(self, settings, "operations_geometry")
 
     # --- what the main window and the engine tell it ----------------------------------------------------------------
+
+    def show_quietly(self) -> None:
+        """Open without taking the keyboard from what the person is doing (an automatic check, an error)."""
+        self._may_take_keyboard(False)
+        self.show()
+
+    def show_in_front(self) -> None:
+        """Open in front with the keyboard: the person asked for it (Refresh, Ctrl+Shift+O, a click on the error line)."""
+        self._may_take_keyboard(True)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
+    def _may_take_keyboard(self, may: bool) -> None:
+        """Qt copies Qt::WA_ShowWithoutActivating to the window's own mark only when the window is first made; the system reads that mark
+        at every show (X11: a user time of 0, Windows: show without activating). So the mark itself is set before every show: once a
+        Refresh had made the window, every later quiet show took the keyboard from another program (the owner, 4.8.667)."""
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, not may)
+        self.winId()  # the window is made now when it was not yet: its mark can be set
+        handle = self.windowHandle()
+        if handle is not None:
+            handle.setProperty("_q_showWithoutActivating", not may)
 
     def begin_round(self) -> None:
         """A send and receive starts: the rows of the last one go (the errors stay until they are ignored)."""

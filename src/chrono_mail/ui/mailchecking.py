@@ -25,9 +25,11 @@ from chrono_mail.ui.statusreport import StatusReport
 from chrono_mail.core.words import counted
 
 # --- Version ------------------------------------------------------------
-__version__ = "mailchecking.py 4.8.666"
+__version__ = "mailchecking.py 4.8.667"
 
 # --- Version history ----------------------------------------------------
+# v4.8.667: the Operations window opens quietly through show_quietly, in front through show_in_front (a quiet show took the keyboard
+#           once a Refresh had opened the window; the owner)
 # v4.8.666: a server whose certificate the person refused for good is skipped: its row ends as skipped, the Log says why; never in Errors,
 #           never a red status line (receiving, sending, scheduled sends, the calendar sync, a message window's Send; D-299)
 # v4.6.649: the status line after a mail check names the one account that failed, or gives each error once with the number of accounts;
@@ -612,9 +614,7 @@ class MailChecking(QObject):
     # --- the Operations window -------------------------------------------------------------------------------------------------
 
     def show_operations(self) -> None:
-        self.operations.show()
-        self.operations.raise_()
-        self.operations.activateWindow()
+        self.operations.show_in_front()
 
     def show_errors(self) -> None:
         """A click on the error line of a mail check: the Operations window at its Errors tab (D-366)."""
@@ -634,9 +634,7 @@ class MailChecking(QObject):
         """Open the Operations window without taking the keyboard from what the person is doing."""
         if self.operations.isVisible():
             return
-        self.operations.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
-        self.operations.show()
-        self.operations.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, False)
+        self.operations.show_quietly()
 
     def _begin_operations(self, manual: bool) -> None:
         """A send and receive starts: the rows of the last one go and the window opens when that is wanted; only one the
