@@ -1,14 +1,14 @@
 import re
 from dataclasses import dataclass
-from enum import Enum
 
 from chrono_mail.core import LOCAL_ACCOUNT_ID, LOOK_FOLLOWS, LOOK_KEPT, LOOK_WAITING, Account, AccountKind, CollectionLook, ConfigurationError, PaletteColour, is_colour, palette_problem
 from chrono_mail.core.words import digits
 
 # --- Version ------------------------------------------------------------
-__version__ = "model.py 4.8.665"
+__version__ = "model.py 4.8.668"
 
 # --- Version history ----------------------------------------------------
+# v4.8.668: Pop3Options is three tick boxes: leave a copy, remove after days, remove when deleted from Trash (the owner, D-373)
 # v4.8.665: AccountSettings.refused_certificates (the owner, Q155, D-299)
 # v4.6.646: AccountSettings.google_client_id: the client ID of the Google project the account signs in through, entered by the person (B-34, D-364)
 # v4.5.626: AccountSettings.texts: the account's templates and signatures for new mail, replies and forwards, and where its signature stands (B-24, D-358)
@@ -70,23 +70,29 @@ MAXIMUM_COLLECTION_NAME: int = 200
 LOOK_STATES: frozenset[str] = frozenset({LOOK_FOLLOWS, LOOK_WAITING, LOOK_KEPT})
 
 
-class Pop3DeletePolicy(Enum):
-    """What happens to a message on the POP3 server after it has been downloaded and verified."""
-
-    KEEP = "keep"
-    DELETE_AFTER_DOWNLOAD = "delete_after_download"
-    DELETE_AFTER_DAYS = "delete_after_days"
-    DELETE_WHEN_DELETED_LOCALLY = "delete_when_deleted_locally"
-
-
 @dataclass(frozen=True, slots=True)
 class Pop3Options:
-    policy: Pop3DeletePolicy = Pop3DeletePolicy.KEEP  # the safe default: the server copy is never removed
-    days: int = 30  # only used with DELETE_AFTER_DAYS
+    """What happens to a message on the POP3 server after it has been downloaded and verified (the owner, D-373): three tick boxes.
+    Without leave_on_server it is removed at once; with it, after the days (remove_after_days) and when it is gone from Chrono Mail
+    (remove_when_deleted, deleted from Trash), whichever comes first. A new account leaves a copy and removes it after 30 days."""
+
+    leave_on_server: bool = True
+    remove_after_days: bool = True
+    days: int = 30  # kept while remove_after_days is off
+    remove_when_deleted: bool = False
 
     def __post_init__(self) -> None:
         if not 1 <= self.days <= MAXIMUM_DELETE_AFTER_DAYS:
             raise ConfigurationError(f"The number of days must be between 1 and {MAXIMUM_DELETE_AFTER_DAYS}")
+
+    @property
+    def removes_by_the_list(self) -> bool:
+        """It removes on the server what was downloaded and is no longer here."""
+        return self.leave_on_server and self.remove_when_deleted
+
+    @property
+    def keeps_everything(self) -> bool:
+        return self.leave_on_server and not self.remove_after_days and not self.remove_when_deleted
 
 
 TEXT_ID_PATTERN: re.Pattern[str] = re.compile(r"(?:[0-9a-f]{12})?")  # a text of the library, or none ("")

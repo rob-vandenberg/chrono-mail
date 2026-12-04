@@ -16,9 +16,10 @@ from tests.mailfactory import raw_message
 from tests.test_engine_commands import add_account, call
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_config_changes.py 0.5.144"
+__version__ = "test_config_changes.py 4.8.668"
 
 # --- Version history ----------------------------------------------------
+# v4.8.668: the server copies as three tick boxes (D-373)
 # v0.5.144: Initial tests: changes of the settings made at the same moment are all kept; the rules run when the imported-account flag cannot be saved
 
 
@@ -41,7 +42,7 @@ def test_changes_of_the_settings_made_at_the_same_moment_are_all_kept(tmp_path: 
 
     def change(account: str) -> None:
         try:
-            call(engine, "account.policy", account=account, policy="delete_after_days", days=7)
+            call(engine, "account.policy", account=account, leave_on_server=True, remove_after_days=True, days=7)
         except BaseException as error:  # noqa: BLE001 - reported by the assertion below
             errors.append(error)
 

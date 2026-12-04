@@ -35,3 +35,4 @@ See also: [[imap]]
 - [[D-345]] Accounts shown alike are told apart by their sign-in name
 - [[D-346]] An account and a calendar are named by what the person and Google know
 - [[D-366]] The status line after a failed mail check; Ctrl+Shift+O for the Operations window
+- [[D-373]] Server copies are three tick boxes

@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from chrono_mail.config import Pop3DeletePolicy, Pop3Options
+from chrono_mail.config import Pop3Options
 from chrono_mail.core import ConnectionSecurity, ServerSettings
 from chrono_mail.engine import Engine
 from chrono_mail.engine.commands_pim import CollectionSummary
@@ -22,9 +22,10 @@ from tests.test_sync_dav import card
 from tests.test_sync_pop3 import CLIENT_LIMITS, INBOX, LIMIT, World, make_world, messages
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_first_fill.py 4.2.449"
+__version__ = "test_first_fill.py 4.8.668"
 
 # --- Version history ----------------------------------------------------
+# v4.8.668: the server copies as three tick boxes (D-373)
 # v4.2.449: the first fill of a new account only receives: POP3 deletes nothing on the server, IMAP sends no command that changes the server,
 #           the calendar sync sends nothing, also no merge of an item kept here under the same UID (D-300)
 
@@ -60,12 +61,12 @@ def first_fill_pop3(world: World, options: Pop3Options) -> int:
     return report.downloaded
 
 
-@pytest.mark.parametrize("policy", [Pop3DeletePolicy.DELETE_AFTER_DOWNLOAD, Pop3DeletePolicy.DELETE_WHEN_DELETED_LOCALLY])
-def test_a_pop3_first_fill_downloads_and_deletes_nothing_on_the_server(pop3_world: World, policy: Pop3DeletePolicy) -> None:
-    assert first_fill_pop3(pop3_world, Pop3Options(policy)) == 3
+@pytest.mark.parametrize("policy", [Pop3Options(leave_on_server=False), Pop3Options(remove_after_days=False, remove_when_deleted=True)], ids=["delete_after_download", "delete_when_deleted"])
+def test_a_pop3_first_fill_downloads_and_deletes_nothing_on_the_server(pop3_world: World, policy: Pop3Options) -> None:
+    assert first_fill_pop3(pop3_world, policy) == 3
     assert set(pop3_world.server.messages) == {"uid1", "uid2", "uid3"}  # all still on the server, whatever the account says
     assert pop3_world.stored_bodies() == sorted(messages().values())
-    report = pop3_world.fetch(Pop3Options(Pop3DeletePolicy.DELETE_AFTER_DOWNLOAD))  # the next normal check applies the account's policy
+    report = pop3_world.fetch(Pop3Options(leave_on_server=False))  # the next normal check applies the account's policy
     assert (report.downloaded, report.deleted_on_server) == (0, 3) and pop3_world.server.messages == {}
 
 

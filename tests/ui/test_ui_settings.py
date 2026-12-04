@@ -15,9 +15,10 @@ from chrono_mail.ui.settingsdialog import SettingsContext, SettingsDialog
 from tests.ui.world import Dialogs, World, wait
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_ui_settings.py 4.6.648"
+__version__ = "test_ui_settings.py 4.8.668"
 
 # --- Version history ----------------------------------------------------
+# v4.8.668: the server copies as three tick boxes (D-373)
 # v4.6.648: the password fields have no hint: a stored password shows as 16 dots (D-365)
 # v4.5.626: the signature is no longer in Edit account: templates and signatures are on their own Settings page (B-24, D-358; the owner's approval of 2026-11-18)
 # v4.4.608: an account on two lines: its name and address, below it what it holds (D-346)
@@ -111,15 +112,22 @@ def test_the_signature_is_no_longer_in_the_account_window(world: World, qtbot: Q
     assert edit.findChild(QPlainTextEdit, "signature") is None and edit.save_button.isEnabled()
 
 
-def test_the_policy_days_only_matter_for_delete_after_days(world: World, qtbot: QtBot) -> None:
+def test_the_server_copies_boxes_grey_and_save_what_was_changed(world: World, qtbot: QtBot) -> None:  # the owner, D-373
     dialog = open_settings(world, qtbot)
     edit = AccountEditDialog(world.backend, dialog.accounts.item(0).data(256))
     qtbot.addWidget(edit)
     edit.show()
-    assert not edit.days.isEnabled()
-    edit.policy.setCurrentIndex(edit.policy.findData("delete_after_days"))
-    edit.days.setValue(9)
-    assert edit.days.isEnabled() and given(edit._values()) == {"delete_policy": "delete_after_days", "delete_days": 9}  # noqa: SLF001
+    copies = edit.copies
+    assert copies.leave.isChecked() and copies.after_days.isChecked() and copies.days.value() == 30 and not copies.when_deleted.isChecked()
+    copies.after_days.setChecked(False)
+    assert not copies.days.isEnabled() and copies.when_deleted.isEnabled()
+    copies.leave.setChecked(False)
+    assert not copies.after_days.isEnabled() and not copies.when_deleted.isEnabled()
+    copies.leave.setChecked(True)
+    copies.after_days.setChecked(True)
+    copies.days.setValue(9)
+    copies.when_deleted.setChecked(True)
+    assert copies.days.isEnabled() and given(edit._values()) == {"delete_days": 9, "remove_when_deleted": True}  # noqa: SLF001
 
 
 def test_testing_a_connection_uses_the_stored_password_and_never_asks_for_it(world: World, qtbot: QtBot) -> None:

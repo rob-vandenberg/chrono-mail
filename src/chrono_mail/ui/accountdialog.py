@@ -34,12 +34,14 @@ from chrono_mail.ui.certificatequestions import questions_for
 from chrono_mail.ui.colours import red
 from chrono_mail.ui.forms import part
 from chrono_mail.ui.passwordfield import make_password_field
-from chrono_mail.ui.serverfields import SAME_LOGIN_TEXT, ServerFields, policy_of, test_result_text
+from chrono_mail.ui.servercopies import ServerCopies
+from chrono_mail.ui.serverfields import SAME_LOGIN_TEXT, ServerFields, test_result_text
 
 # --- Version ------------------------------------------------------------
-__version__ = "accountdialog.py 4.8.665"
+__version__ = "accountdialog.py 4.8.668"
 
 # --- Version history ----------------------------------------------------
+# v4.8.668: Server copies is three tick boxes, shared with Edit account; a new account leaves a copy and removes it after 30 days (D-373)
 # v4.8.665: a certificate refused for good here (Do not connect with Don't ask me again) goes with the account when it is added and
 #           is not asked about again in this window (the owner, Q155, D-299)
 # v4.6.646: Google: the person fills in the Client ID and Client secret of their own Google project; Sign in with Google is greyed until
@@ -100,14 +102,6 @@ NO_GOOGLE_CODES: str = "Fill in the client ID and client secret of your Google p
 CALDAV: str = "caldav"  # the Account type choices of a calendar and contacts server (D-185, D-298): one kind of account, other folders ticked
 CARDDAV: str = "carddav"
 CALENDAR_KINDS: tuple[tuple[str, str], ...] = ((CALDAV, "CalDAV: calendars and tasks from a server"), (CARDDAV, "CardDAV: contacts from a server"))
-POLICIES: tuple[tuple[str, str], ...] = (
-    ("keep", "Leave all mail on the server (default)"),
-    ("delete_after_download", "Delete from the server once downloaded and verified"),
-    ("delete_after_days", "Delete from the server 30 days after download"),
-    ("delete_when_deleted_locally", "Delete from the server when I delete it here"),
-)
-
-
 class AccountDialog(QDialog):
     """Adds an account of any kind (D-298): POP3 or IMAP with SMTP (nothing is created until the connection has been tested or the person
     insists), or CalDAV or CardDAV, a calendar and contacts server (the CalendarFields part), as an account of its own or for a mail account."""
@@ -140,7 +134,7 @@ class AccountDialog(QDialog):
         self._adding: bool = False  # Add account is running: the window stays until the engine answered (RV-02)
         self._restore: Callable[[], None] | None = restore  # the first-account window's Restore a backup…: the main window's restore
         self._testing: bool = False  # Test connection of the mail part runs: its Add waits
-        form = forms.fill(self, "account_add", {"servers": self._server_fields, "calendarFields": self._calendar_fields})  # D-276
+        form = forms.fill(self, "account_add", {"servers": self._server_fields, "serverCopies": self._server_copies, "calendarFields": self._calendar_fields})  # D-276
         part(form, QLabel, "welcome").setVisible(first_account)
         self.restore_button: QPushButton = part(form, QPushButton, "restoreBackup")
         self.restore_button.setVisible(first_account and restore is not None)
@@ -174,9 +168,6 @@ class AccountDialog(QDialog):
         self.outgoing_username, self.outgoing_password = servers.outgoing_username, servers.outgoing_password
         self.incoming_group = servers.incoming_group
         self._options: QGroupBox = part(form, QGroupBox, "options")
-        self.policy: QComboBox = part(form, QComboBox, "policy")
-        for value, label in POLICIES:
-            self.policy.addItem(label, value)
         self.storage: QComboBox = part(form, QComboBox, "storage")
         self.storage.addItem("A mailbox of its own, with its own folders", "own")
         self.storage.addItem("Local Folders, together with the other accounts that keep their mail there", "local")
@@ -221,6 +212,12 @@ class AccountDialog(QDialog):
                 who.addRow(label, field)
             else:
                 who.addRow(field)
+
+    def _server_copies(self, parent: QWidget) -> QWidget:
+        """The three tick boxes of Server copies (shared with Edit account, D-373), made at their place in the form: a new account leaves a
+        copy and removes it after 30 days."""
+        self.copies = ServerCopies(parent)
+        return self.copies.widget
 
     def _server_fields(self, parent: QWidget) -> QWidget:
         """The incoming and outgoing server boxes (shared with Edit account), made at their place in the form."""
@@ -278,7 +275,7 @@ class AccountDialog(QDialog):
         elif not google:
             self.servers.set_kind(AccountKind.IMAP if self._is_gmail() else AccountKind(str(self.kind.currentData())))
             self._gmail_servers()
-            self.policy.setEnabled(not self._is_imap())
+            self.copies.set_enabled(not self._is_imap())
             self.storage.setEnabled(not self._is_imap())
             if self._is_imap():
                 self.storage.setCurrentIndex(0)  # an IMAP account always has the folders of its server
@@ -530,12 +527,14 @@ class AccountDialog(QDialog):
         self.result_label.setText("Adding the account…")
         servers = self._values()
         storage: Literal["own", "local"] = "local" if not self._is_imap() and str(self.storage.currentData()) == "local" else "own"
+        copies = self.copies.chosen()
         parameters = AccountAddParameters(
             display_name=self.name.text().strip() or self.email.text().strip(), email_address=self.email.text().strip(), username=servers.username,
             password=servers.password, incoming_host=servers.incoming_host, outgoing_host=servers.outgoing_host, incoming_port=servers.incoming_port,
             incoming_security=servers.incoming_security, outgoing_port=servers.outgoing_port, outgoing_security=servers.outgoing_security,
             outgoing_username=servers.outgoing_username, outgoing_password=servers.outgoing_password, encrypted=self.encrypt.isChecked(),
-            delete_policy=policy_of(self.policy.currentData()), kind=servers.kind, trusted_certificate=servers.trusted_certificate, storage=storage,
+            leave_on_server=copies.leave_on_server, remove_after_days=copies.remove_after_days, delete_days=copies.days,
+            remove_when_deleted=copies.remove_when_deleted, kind=servers.kind, trusted_certificate=servers.trusted_certificate, storage=storage,
             account_name=self.account_name.text().strip(), refused_certificate=tuple(self.refused),
         )
 

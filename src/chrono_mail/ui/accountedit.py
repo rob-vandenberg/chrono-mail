@@ -15,7 +15,6 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
-    QSpinBox,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -23,6 +22,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from chrono_mail.config import Pop3Options
 from chrono_mail.core import AccountKind, CertificateError, CertificateTrouble, ChronoMailError
 from chrono_mail.engine.commands_accounts import (
     ACCOUNT_CHECK, ACCOUNT_EDIT, ACCOUNT_FORGET_CERTIFICATE, ACCOUNT_FORGET_CERTIFICATES, ACCOUNT_STORED_SECRETS, ACCOUNT_TRUST_CERTIFICATE, AccountCheckResult,
@@ -33,7 +33,6 @@ from chrono_mail.engine.commands_google import GOOGLE_CANCEL_SIGN_IN, GOOGLE_SIG
 from chrono_mail.engine.commands_imap import ACCOUNT_FOLDERS, ACCOUNT_SET_FOLDERS, FolderAccount, FolderChoice, SetFolders
 from chrono_mail.engine.commands_local import ACCOUNT_SET_STORAGE, StorageParameters
 from chrono_mail.engine.commands_dav import DAV_FIND, DAV_LINK, FindParameters, FoundServer, LinkParameters
-from chrono_mail.ui.accountdialog import POLICIES
 from chrono_mail.ui import forms
 from chrono_mail.ui.backend import Backend
 from chrono_mail.ui.certificatequestions import questions_for
@@ -41,14 +40,16 @@ from chrono_mail.ui.colours import green, red_style
 from chrono_mail.ui.forms import part
 from chrono_mail.ui.foundfolders import FolderTicks
 from chrono_mail.ui.passwordfield import EDITED, make_password_field, show_stored, typed
-from chrono_mail.ui.serverfields import ServerFields, kind_of, policy_of, security_of, start_values_of, test_result_text
+from chrono_mail.ui.servercopies import ServerCopies
+from chrono_mail.ui.serverfields import ServerFields, kind_of, security_of, start_values_of, test_result_text
 from chrono_mail.core.words import counted
 
 from chrono_mail.ui.infomark import InfoMark, info_marks
 # --- Version ------------------------------------------------------------
-__version__ = "accountedit.py 4.8.665"
+__version__ = "accountedit.py 4.8.668"
 
 # --- Version history ----------------------------------------------------
+# v4.8.668: Server copies is three tick boxes, shared with Add account (the owner, D-373)
 # v4.8.665: the certificates line counts the refused ones too; Forget certificates forgets both (the owner, Q155, D-299)
 # v4.6.648: a stored password or client secret shows as 16 dots, which are never sent; nothing stored: an empty field (D-365)
 # v4.6.646: a Google account: Client ID and Client secret on the General tab, below Google account; Save changes them for every Google
@@ -112,7 +113,7 @@ class AccountEditDialog(QDialog):
         kind = kind_of(account)
         calendars_only = kind is AccountKind.DAV  # no mail: only its name and its calendar server can be changed
         self.setWindowTitle(f"Account: {account.email_address or account.shown_name}")
-        form = forms.fill(self, "account_edit", {"servers": self._server_fields, "davFolders": FolderTicks, **info_marks("answersInfo", "remindersInfo")})  # D-276
+        form = forms.fill(self, "account_edit", {"servers": self._server_fields, "serverCopies": self._server_copies, "davFolders": FolderTicks, **info_marks("answersInfo", "remindersInfo")})  # D-276
         self.tabs: QTabWidget = part(form, QTabWidget, "tabs")
 
         general = part(form, QFormLayout, "generalForm")
@@ -222,13 +223,6 @@ class AccountEditDialog(QDialog):
         else:
             self.dav_check_button.clicked.connect(self._check_dav)
 
-        self.policy: QComboBox = part(form, QComboBox, "policy")
-        for value, label in POLICIES:
-            self.policy.addItem(label, value)
-        self.policy.setCurrentIndex(max(0, self.policy.findData(account.delete_policy)))
-        self.days: QSpinBox = part(form, QSpinBox, "days")
-        self.days.setRange(1, 3650)
-        self.days.setValue(account.delete_days)
         self.folder_table: QTableWidget | None = None
         self._folders_loaded: dict[str, tuple[bool, str]] = {}  # server folder -> (synchronised, chosen role) as they were
         self.folders_label: QLabel = part(form, QLabel, "foldersNote")
@@ -266,8 +260,6 @@ class AccountEditDialog(QDialog):
         forms.smallest(self, 560)  # its texts are never cut off, also at the largest size
         self.test_button.clicked.connect(self._test)
         self.forget_certificates_button.clicked.connect(self._forget_certificates)
-        self.policy.currentIndexChanged.connect(self._policy_changed)
-        self._policy_changed()
         self._backend.ask(ACCOUNT_STORED_SECRETS, AccountParameters(account.account_id), self._show_stored, lambda _error: None, owner=self)  # unknown: the fields stay empty
 
     def _show_stored(self, stored: StoredSecrets) -> None:
@@ -278,6 +270,12 @@ class AccountEditDialog(QDialog):
         for field, held in pairs:
             if not field.property(EDITED):
                 show_stored(field, held)
+
+    def _server_copies(self, parent: QWidget) -> QWidget:
+        """The three tick boxes of Server copies (shared with Add account, D-373), made at their place in the form."""
+        account = self._account
+        self.copies = ServerCopies(parent, Pop3Options(account.leave_on_server, account.remove_after_days, account.delete_days, account.remove_when_deleted))
+        return self.copies.widget
 
     def _server_fields(self, parent: QWidget) -> QWidget:
         """The incoming and outgoing server boxes (shared with Add account), made at their place in the form."""
@@ -378,9 +376,6 @@ class AccountEditDialog(QDialog):
 
     # --- layout -------------------------------------------------------------------------------------------
 
-    def _policy_changed(self) -> None:
-        self.days.setEnabled(str(self.policy.currentData()) == "delete_after_days")
-
     # --- commands -------------------------------------------------------------------------------------------
 
     def _answers_way(self) -> str:
@@ -453,8 +448,10 @@ class AccountEditDialog(QDialog):
             outgoing_host=differing(self.outgoing_host.text().strip(), account.outgoing_host),
             outgoing_port=differing(self.outgoing_port.value(), account.outgoing_port),
             outgoing_security=differing(security_of(self.outgoing_security.currentData()), account.outgoing_security),
-            delete_policy=differing(policy_of(self.policy.currentData()), account.delete_policy),
-            delete_days=differing(self.days.value(), account.delete_days),
+            leave_on_server=differing(self.copies.leave.isChecked(), account.leave_on_server),
+            remove_after_days=differing(self.copies.after_days.isChecked(), account.remove_after_days),
+            delete_days=differing(self.copies.days.value(), account.delete_days),
+            remove_when_deleted=differing(self.copies.when_deleted.isChecked(), account.remove_when_deleted),
             in_send_receive=differing(self.in_send_receive.isChecked(), account.in_send_receive),
             outgoing_same_login=differing(self.same_login.isChecked(), account.outgoing_same_login),
             junk_filter=differing(self.junk_filter.isChecked(), account.junk_filter),

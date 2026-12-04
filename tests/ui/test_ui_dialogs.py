@@ -12,9 +12,10 @@ from chrono_mail.ui.recoverydialog import RecoveryDialog
 from tests.ui.world import Dialogs, World, answer_input, answer_save_file, build_world, wait
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_ui_dialogs.py 4.2.441"
+__version__ = "test_ui_dialogs.py 4.8.668"
 
 # --- Version history ----------------------------------------------------
+# v4.8.668: the server copies as three tick boxes (D-373)
 # v4.2.441: the Look at the server's certificate… button is gone (UR-05, D-299)
 # v4.2.439: the RV-209 test on the calendar part of the Add window (D-298)
 # v3.6.350: a code that could not be shown is asked again with Try again
@@ -53,7 +54,9 @@ def test_defaults_and_the_first_account_welcome(blank: World, qtbot: QtBot) -> N
     qtbot.addWidget(dialog)
     assert dialog.incoming_security.currentData() == "tls" and dialog.incoming_port.value() == 995
     assert dialog.outgoing_security.currentData() == "starttls" and dialog.outgoing_port.value() == 587
-    assert dialog.encrypt.isChecked() and dialog.policy.currentData() == "keep"
+    copies = dialog.copies
+    assert dialog.encrypt.isChecked() and copies.leave.isChecked() and copies.after_days.isChecked() and copies.days.value() == 30
+    assert not copies.when_deleted.isChecked() and copies.days.isEnabled()  # a new account leaves a copy and removes it after 30 days (D-373)
     assert dialog.password.echoMode() == dialog.password.EchoMode.Password
 
 
@@ -131,11 +134,11 @@ def test_adding_the_account(blank: World, qtbot: QtBot) -> None:
     dialog = AccountDialog(blank.backend, first_account=True)
     qtbot.addWidget(dialog)
     fill(dialog, blank)
-    dialog.policy.setCurrentIndex(dialog.policy.findData("delete_after_download"))
+    dialog.copies.leave.setChecked(False)
     with qtbot.waitSignal(dialog.accepted, timeout=8000):
         dialog.add_button.click()
     accounts = blank.call("account.list")
-    assert len(accounts) == 1 and accounts[0].email_address == "new@example.com" and accounts[0].delete_policy == "delete_after_download"
+    assert len(accounts) == 1 and accounts[0].email_address == "new@example.com" and not accounts[0].leave_on_server
     assert dialog.created_account_id == accounts[0].account_id and dialog.key_created is True and accounts[0].encrypted
 
 
@@ -257,14 +260,14 @@ def test_without_a_key_the_dialog_says_so(blank: World, qtbot: QtBot) -> None:
 def test_choosing_imap_changes_the_ports_the_title_and_the_copies_option(qtbot: QtBot, world: World) -> None:
     dialog = AccountDialog(world.backend)
     qtbot.addWidget(dialog)
-    assert dialog.kind.currentData() == "pop3" and dialog.incoming_port.value() == 995 and dialog.policy.isEnabled()
+    assert dialog.kind.currentData() == "pop3" and dialog.incoming_port.value() == 995 and dialog.copies.widget.isEnabled()
     dialog.kind.setCurrentIndex(dialog.kind.findData("imap"))
-    assert dialog.incoming_port.value() == 993 and dialog.incoming_group.title() == "Incoming mail (IMAP)" and not dialog.policy.isEnabled()
+    assert dialog.incoming_port.value() == 993 and dialog.incoming_group.title() == "Incoming mail (IMAP)" and not dialog.copies.widget.isEnabled()
     dialog.incoming_security.setCurrentIndex(dialog.incoming_security.findData("starttls"))
     assert dialog.incoming_port.value() == 143
     assert dialog._values().kind == "imap"  # noqa: SLF001
     dialog.kind.setCurrentIndex(dialog.kind.findData("pop3"))
-    assert dialog.incoming_port.value() == 110 and dialog.policy.isEnabled() and dialog._values().kind == "pop3"  # noqa: SLF001
+    assert dialog.incoming_port.value() == 110 and dialog.copies.widget.isEnabled() and dialog._values().kind == "pop3"  # noqa: SLF001
 
 
 def test_the_window_cannot_close_while_the_account_is_being_added(blank: World, qtbot: QtBot) -> None:

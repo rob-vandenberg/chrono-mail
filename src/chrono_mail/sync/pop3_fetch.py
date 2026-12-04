@@ -3,7 +3,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
-from chrono_mail.config import Pop3DeletePolicy, Pop3Options
+from chrono_mail.config import Pop3Options
 from chrono_mail.core import ChronoMailError, MessageRef, ProtocolError
 from chrono_mail.index import Index, entry_from_raw
 from chrono_mail.protocols.pop3 import Pop3Client, Pop3Refused
@@ -12,9 +12,10 @@ from chrono_mail.sync.announce import SILENT, Announcer
 from chrono_mail.sync.pop3_state import DownloadRecord, Pop3State
 
 # --- Version ------------------------------------------------------------
-__version__ = "pop3_fetch.py 4.2.449"
+__version__ = "pop3_fetch.py 4.8.668"
 
 # --- Version history ----------------------------------------------------
+# v4.8.668: the three tick boxes (D-373): without a copy left removed at once; after the days and when deleted from Trash, whichever comes first
 # v4.2.449: receive_only, the first fill of a new account (D-300): downloads only, never a delete on the server whatever the account says
 # v4.2.428: the downloading account goes with each index entry; the accounts of a whole check are recorded in one write (the receiver, held)
 # v4.2.418: the downloading account is recorded with the message before it is indexed (D-292)
@@ -193,7 +194,7 @@ def _download_one(
             except ChronoMailError:
                 run.index_problems += 1  # the message is safe in the store; reconcile_index() will add it
         announcer.added(reference)
-    if options.policy is Pop3DeletePolicy.DELETE_AFTER_DOWNLOAD:
+    if not options.leave_on_server:
         run.to_delete[unique_id] = number  # verified when it was stored; deleted together with the others below
 
 
@@ -212,7 +213,7 @@ def _verified_locally(store: Store, record: DownloadRecord, locations: dict[str,
 def _apply_policy(store: Store, state: Pop3State, options: Pop3Options, now: Callable[[], float], run: _Run, on_server: dict[str, int]) -> None:
     """Delete older messages on the server according to the account's policy, but only ones whose
     local copy is verified, and never when the store looks wrong."""
-    if options.policy is Pop3DeletePolicy.KEEP:
+    if options.keeps_everything:
         return
     waiting = [state.records[unique_id] for unique_id in on_server if unique_id in state.records and not state.records[unique_id].deleted_on_server and unique_id not in run.to_delete]
     if not waiting:
@@ -221,18 +222,20 @@ def _apply_policy(store: Store, state: Pop3State, options: Pop3Options, now: Cal
         run.blocked = "the store looks damaged or empty; nothing was deleted on the server"
         return
     locations = store.locate_all()
-    candidates: list[DownloadRecord] = []
-    if options.policy is Pop3DeletePolicy.DELETE_AFTER_DOWNLOAD:
+    if not options.leave_on_server:
         candidates = [record for record in waiting if _verified_locally(store, record, locations)]
-    elif options.policy is Pop3DeletePolicy.DELETE_AFTER_DAYS:
-        limit = now() - options.days * SECONDS_PER_DAY
-        candidates = [record for record in waiting if record.downloaded_at <= limit and _verified_locally(store, record, locations)]
-    elif options.policy is Pop3DeletePolicy.DELETE_WHEN_DELETED_LOCALLY:
-        missing = [record for record in waiting if record.store_id not in locations]
-        if len(waiting) >= MISSING_RATIO_MINIMUM_COUNT and len(missing) / len(waiting) > MISSING_RATIO_LIMIT:
-            run.blocked = "most downloaded messages are missing from the store; nothing was deleted on the server"
-            return
-        candidates = missing
+    else:
+        chosen: dict[str, DownloadRecord] = {}  # either tick box removes it: whichever comes first (D-373)
+        if options.remove_when_deleted:
+            missing = [record for record in waiting if record.store_id not in locations]
+            if len(waiting) >= MISSING_RATIO_MINIMUM_COUNT and len(missing) / len(waiting) > MISSING_RATIO_LIMIT:
+                run.blocked = "most downloaded messages are missing from the store; nothing was deleted on the server"
+                return
+            chosen.update((record.unique_id, record) for record in missing)
+        if options.remove_after_days:
+            limit = now() - options.days * SECONDS_PER_DAY
+            chosen.update((record.unique_id, record) for record in waiting if record.downloaded_at <= limit and _verified_locally(store, record, locations))
+        candidates = list(chosen.values())
     for record in candidates:
         run.to_delete[record.unique_id] = on_server[record.unique_id]
 

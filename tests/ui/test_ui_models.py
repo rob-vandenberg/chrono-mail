@@ -18,9 +18,10 @@ from chrono_mail.ui.messagelist import GROUP_HEADER_ROLE, PAGE_SIZE, ROW_ROLE, M
 from tests.ui.world import Dialogs, World, build_world, mail, wait
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_ui_models.py 4.4.590"
+__version__ = "test_ui_models.py 4.8.668"
 
 # --- Version history ----------------------------------------------------
+# v4.8.668: the server copies as three tick boxes (D-373)
 # v4.4.590: Favorites starts with All Messages, then All Inboxes (the owner)
 # v4.4.586: Favorites has All messages after All Inboxes (D-334)
 # v3.6.354: Chrono Mail's own folders carry their role in the made-up folder data, as the engine now gives it (CR-36)
@@ -198,7 +199,7 @@ class Info:
 
 def Account(account_id: str, email: str, kind: str = "pop3", storage: str = "own") -> AccountSummary:  # noqa: N802 - reads like the stand-in it replaced
     """An account as account.list gives it (R-19: the folder list reads the real fields)."""
-    return AccountSummary(account_id, email, email, kind, True, "", "", "keep", storage=storage, shown_name=email, label=email)
+    return AccountSummary(account_id, email, email, kind, True, "", "", storage=storage, shown_name=email, label=email)
 
 
 def test_tree_with_nested_and_virtual_folders() -> None:

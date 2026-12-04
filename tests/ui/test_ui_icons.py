@@ -11,9 +11,10 @@ from chrono_mail.ui.models import FolderTreeModel
 from tests.ui.world import World
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_ui_icons.py 4.2.425"
+__version__ = "test_ui_icons.py 4.8.668"
 
 # --- Version history ----------------------------------------------------
+# v4.8.668: the server copies as three tick boxes (D-373)
 # v4.2.425: the Outbox of the icon test has its role: a standard folder is known by its role, never by its name (OR-26)
 # v2.0.287: the engine's own AccountSummary and FolderInfo instead of stand-ins that fell behind (kind, storage, messages) (the Windows computer's report)
 # v0.0.85: All icons are the program's own Breeze files, drawn in the text colour with other colours kept
@@ -52,7 +53,7 @@ def Info(path: str, role: str) -> FolderInfo:  # noqa: N802 - reads as the folde
 
 
 def Account() -> AccountSummary:  # noqa: N802
-    return AccountSummary("a" * 32, "Me", "me@example.com", "pop3", True, "", "", "keep")
+    return AccountSummary("a" * 32, "Me", "me@example.com", "pop3", True, "", "")
 
 
 def test_the_tree_asks_for_the_icon_of_each_kind(monkeypatch: pytest.MonkeyPatch) -> None:

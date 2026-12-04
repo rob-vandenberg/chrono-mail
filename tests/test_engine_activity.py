@@ -6,9 +6,10 @@ from tests.test_engine_outbox import failed_send
 __all__ = ["setup", "world"]
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_engine_activity.py 0.5.145"
+__version__ = "test_engine_activity.py 4.8.668"
 
 # --- Version history ----------------------------------------------------
+# v4.8.668: the server copies as three tick boxes (D-373)
 # v0.5.145: Initial tests of the steps a mail check and Send All report per account (the Operations window)
 
 Seen = list[tuple[str, str, str, int | None, int | None]]
@@ -40,7 +41,7 @@ def test_a_pop3_check_with_nothing_new_has_no_download_or_rules_step(setup: Setu
 
 
 def test_a_pop3_check_that_deletes_on_the_server_says_so(setup: Setup) -> None:
-    call(setup.engine, "account.policy", account=setup.account_id, policy="delete_after_download")
+    call(setup.engine, "account.policy", account=setup.account_id, leave_on_server=False)
     seen = listen(setup)
     call(setup.engine, "mail.fetch", account=setup.account_id)
     assert "Deleting messages on the server" in steps(seen)

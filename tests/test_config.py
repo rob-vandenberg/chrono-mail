@@ -11,7 +11,6 @@ from chrono_mail.config import (
     AppDirectories,
     InMemoryPasswordStore,
     KeyringPasswordStore,
-    Pop3DeletePolicy,
     Pop3Options,
     ServerRole,
     config_to_text,
@@ -25,9 +24,10 @@ from chrono_mail.core import Account, AccountKind, ConfigurationError, Connectio
 from tests.doubles import BrokenBackend, MemoryBackend
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_config.py 2.0.287"
+__version__ = "test_config.py 4.8.668"
 
 # --- Version history ----------------------------------------------------
+# v4.8.668: the server copies as three tick boxes (D-373)
 # v2.0.287: the permission check not on Windows; the XDG folders only on Linux (the Windows computer's report)
 # v1.9.266: R-45: the wrong values in a good settings file are cases with fixed names (their random account ids made new names each run)
 # v1.1.221: the account's palette and the kept names and colours of its server's collections
@@ -51,7 +51,7 @@ def make_account(identifier: str | None = None, name: str = "Test") -> Account:
 
 
 def make_config() -> AppConfig:
-    first = AccountSettings(make_account(name="Café ☕"), Pop3Options(Pop3DeletePolicy.DELETE_AFTER_DAYS, 14), True)
+    first = AccountSettings(make_account(name="Café ☕"), Pop3Options(days=14), True)
     second = AccountSettings(make_account(name="Second"), Pop3Options(), False)
     return AppConfig((first, second), "0123456789abcdef")
 
@@ -120,8 +120,8 @@ def test_missing_file_gives_an_empty_configuration(tmp_path: Path) -> None:
     assert load_config(tmp_path / "nothing.json") == AppConfig()
 
 
-def test_the_default_policy_never_deletes_from_the_server() -> None:
-    assert Pop3Options().policy is Pop3DeletePolicy.KEEP
+def test_a_new_account_leaves_a_copy_and_removes_it_after_30_days() -> None:  # the owner, D-373
+    assert Pop3Options() == Pop3Options(leave_on_server=True, remove_after_days=True, days=30, remove_when_deleted=False)
 
 
 def test_no_password_is_ever_written_to_the_file() -> None:
@@ -177,7 +177,7 @@ def test_bad_key_ids_are_rejected(key_id: str) -> None:
 @pytest.mark.parametrize("days", [0, -1, 3651, 10**9])
 def test_days_out_of_range_are_rejected(days: int) -> None:
     with pytest.raises(ConfigurationError):
-        Pop3Options(Pop3DeletePolicy.DELETE_AFTER_DAYS, days)
+        Pop3Options(days=days)
 
 
 def broken(change: str) -> str:
@@ -198,7 +198,7 @@ WRONG_EDITS: list[str] = [
     'data["accounts"][0]["incoming"]["host"] = ""',
     'del data["accounts"][0]["incoming"]',
     'data["accounts"][0]["pop3"] = []',
-    'data["accounts"][0]["pop3"]["policy"] = "burn"',
+    'data["accounts"][0]["pop3"]["leave_on_server"] = "yes"',
     'data["accounts"][0]["pop3"]["days"] = "30"',
     'data["accounts"][0]["encrypted"] = "yes"',
     'data["accounts"][0]["id"] = "../x"',

@@ -16,7 +16,7 @@ from typing import Protocol, cast
 
 import pyzipper
 
-from chrono_mail.config import AccountSettings, AppConfig, Pop3DeletePolicy, Rule, RuleSet, ServerRole, TagColours, parse_config, parse_rules, parse_sidebar, parse_tags, save_rules, save_tags
+from chrono_mail.config import AccountSettings, AppConfig, Rule, RuleSet, ServerRole, TagColours, parse_config, parse_rules, parse_sidebar, parse_tags, save_rules, save_tags
 from chrono_mail.config.files import load_config
 from chrono_mail.config.rules import load_rules
 from chrono_mail.config.sidebar import save_sidebar
@@ -46,9 +46,10 @@ from chrono_mail.core.words import counted
 from chrono_mail.core.jsontext import load_json
 
 # --- Version ------------------------------------------------------------
-__version__ = "restore.py 4.5.626"
+__version__ = "restore.py 4.8.668"
 
 # --- Version history ----------------------------------------------------
+# v4.8.668: "remove when deleted from Trash" is what deletes on the server what the list names and is not here (D-373)
 # v4.5.626: the templates and signatures come back (a name not here added, one here replaced only with Replace items that already exist) and
 #           are set aside with the other settings (B-24, D-358)
 # v4.2.453: the rules are restored under engine.rules_lock (D-302)
@@ -742,7 +743,7 @@ def _downloaded_that_came_back(
     state = Pop3State(path, durable=False)
     damaged = {parsed[0] for name in report.damaged if (parsed := parse_name(name.rsplit("/", 1)[-1])) is not None}
     present: set[str] | None = None
-    deletes_by_it = older and settings.pop3.policy in DELETES_BY_THE_LIST
+    deletes_by_it = older and settings.pop3.removes_by_the_list
     if deletes_by_it and settings.storage == "own":
         present = own_mail or set()
     elif settings.storage == "local" and (not local_mail or deletes_by_it):  # Local Folders came back first: what it holds now
@@ -783,8 +784,6 @@ def _mirror_that_came_back(path: Path, store: Store, durable: bool) -> None:
             state.forget_numbering(folder)  # synchronised from the server afresh; ticked or unticked, its role: the person's choices stay
 
 
-DELETES_BY_THE_LIST: frozenset[Pop3DeletePolicy] = frozenset({Pop3DeletePolicy.DELETE_WHEN_DELETED_LOCALLY})  # the one policy that deletes on the
-# server what the list names and is not here (after some days deletes only what is verified here)
 STATE_FIRST_SINCE: tuple[int, int, int] = (3, 3, 343)  # backups since this version take what was downloaded before they list the mail
 
 

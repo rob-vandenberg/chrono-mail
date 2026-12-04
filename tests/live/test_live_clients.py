@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from chrono_mail.cli import main
-from chrono_mail.config import AppDirectories, InMemoryPasswordStore, Pop3DeletePolicy, Pop3Options
+from chrono_mail.config import AppDirectories, InMemoryPasswordStore, Pop3Options
 from chrono_mail.core import AuthenticationError, ConnectionSecurity, FolderRole, MessageRef, ProtocolError, ServerSettings
 from chrono_mail.crypto import InMemoryKeyStore, generate_data_key
 from chrono_mail.engine import Engine
@@ -22,9 +22,10 @@ from chrono_mail.sync import Pop3State, fetch_pop3, send_and_file
 from tests.live.account import LiveAccount
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_live_clients.py 0.5.144"
+__version__ = "test_live_clients.py 4.8.668"
 
 # --- Version history ----------------------------------------------------
+# v4.8.668: the server copies as three tick boxes (D-373)
 # v0.5.144: The command line test runs also while the Chrono Mail program is open (its own program_running)
 # v0.0.12: Initial live client tests
 
@@ -152,7 +153,7 @@ def test_send_file_fetch_verify_and_delete_on_the_server(live_account: LiveAccou
 
     def fetched() -> bool:
         with Pop3Client(pop3_settings(live_account, ConnectionSecurity.TLS), live_account.password) as client:
-            report = fetch_pop3(client, store, index, state, INBOX, Pop3Options(Pop3DeletePolicy.KEEP), 50 * 1024 * 1024)
+            report = fetch_pop3(client, store, index, state, INBOX, Pop3Options(remove_after_days=False), 50 * 1024 * 1024)
             assert report.aborted is None and report.failed == ()
         return any(token in row.subject for row in index.search("live client test", folder=INBOX))
 
@@ -162,7 +163,7 @@ def test_send_file_fetch_verify_and_delete_on_the_server(live_account: LiveAccou
     assert len(index.search("live client test", folder=("Sent",))) >= 1
     # the second run knows what it has; then the delete policy removes it from the server, but only because it is verified
     with Pop3Client(pop3_settings(live_account, ConnectionSecurity.TLS), live_account.password) as client:
-        again = fetch_pop3(client, store, index, state, INBOX, Pop3Options(Pop3DeletePolicy.DELETE_AFTER_DOWNLOAD), 50 * 1024 * 1024)
+        again = fetch_pop3(client, store, index, state, INBOX, Pop3Options(leave_on_server=False), 50 * 1024 * 1024)
     assert again.downloaded == 0 and again.already_known >= 1 and again.deleted_on_server >= 1
     with Pop3Client(pop3_settings(live_account, ConnectionSecurity.TLS), live_account.password) as client:
         assert not any(token.encode() in client.top(number, 0) for number, _ in client.uidl())

@@ -11,9 +11,10 @@ from tests.ui.test_ui_window import started
 from tests.ui.world import REGISTRY, World, dialogs, wait, world  # noqa: F401
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_ui_tree_rows.py 3.6.354"
+__version__ = "test_ui_tree_rows.py 4.8.668"
 
 # --- Version history ----------------------------------------------------
+# v4.8.668: the server copies as three tick boxes (D-373)
 # v3.6.354: Chrono Mail's own folders carry their role in the made-up folder data, as the engine now gives it (CR-36)
 # v2.0.298: the owner's order: Inbox, Unread, Outbox, Sent, Drafts, Flagged, then the other standard folders (D-232)
 # v2.0.289: the owner's order: Unread, Inbox, Flagged, Drafts, Outbox, Sent, Snoozed, Scheduled, Recovered, Archive, Junk, Trash (D-232)
@@ -188,9 +189,9 @@ def test_every_standard_folder_is_known_by_the_one_definition() -> None:
 def test_every_standard_folder_comes_before_every_folder_of_the_person_in_every_kind_of_account(qtbot: QtBot) -> None:
     """The owner's rule (D-232): the standard folders first, in one order, then the person's own folders by name; Snoozed was among them."""
     accounts = [
-        AccountSummary("1" * 32, "Local Folders", "", "local", True, "", "", "keep"),
-        AccountSummary("a" * 32, "Me", "me@example.com", "pop3", True, "", "", "keep"),
-        AccountSummary("b" * 32, "Me", "me@example.org", "imap", True, "", "", "keep"),
+        AccountSummary("1" * 32, "Local Folders", "", "local", True, "", ""),
+        AccountSummary("a" * 32, "Me", "me@example.com", "pop3", True, "", ""),
+        AccountSummary("b" * 32, "Me", "me@example.org", "imap", True, "", ""),
     ]
     mixed = [("Zzz", "other"), *reversed(STANDARD), ("Aaa", "other"), ("Taxes", "other")]
     model = FolderTreeModel()

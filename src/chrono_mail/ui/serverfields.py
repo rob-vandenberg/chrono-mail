@@ -8,16 +8,17 @@ from PySide6.QtWidgets import QCheckBox, QComboBox, QGroupBox, QLabel, QLineEdit
 
 from chrono_mail.engine.commands_accounts import AccountCheckResult, AccountSummary
 from chrono_mail.core import AccountKind
-from chrono_mail.engine.commands_accounts import AccountCheckParameters, Kind, Policy, Security
+from chrono_mail.engine.commands_accounts import AccountCheckParameters, Kind, Security
 from chrono_mail.ui import forms
 from chrono_mail.ui.colours import green, red
 from chrono_mail.ui.forms import part
 from chrono_mail.ui.passwordfield import make_password_field, typed
 
 # --- Version ------------------------------------------------------------
-__version__ = "serverfields.py 4.6.648"
+__version__ = "serverfields.py 4.8.668"
 
 # --- Version history ----------------------------------------------------
+# v4.8.668: policy_of is gone: Server copies is three tick boxes of its own (servercopies.py, D-373)
 # v4.6.648: no "(unchanged)" any more: a stored password shows as 16 dots, never sent; only what was typed is (D-365)
 # v4.4.608: account_line: the name and address, and what the account holds, as the two lines of Settings > Accounts (D-346)
 # v4.4.603: One name per meaning: Shown as, Your name, E-mail address, Sign-in name (D-342)
@@ -186,7 +187,6 @@ class ServerFields:
 
 SECURITIES: dict[str, Security] = {"tls": "tls", "starttls": "starttls", "tls-unchecked": "tls-unchecked", "none": "none"}
 MAIL_KINDS: dict[AccountKind, Kind] = {AccountKind.POP3: "pop3", AccountKind.IMAP: "imap"}
-DELETE_POLICIES: dict[str, Policy] = {"keep": "keep", "delete_after_download": "delete_after_download", "delete_after_days": "delete_after_days", "delete_when_deleted_locally": "delete_when_deleted_locally"}
 
 
 def security_of(chosen: object) -> Security:
@@ -197,11 +197,6 @@ def security_of(chosen: object) -> Security:
 def mail_kind_of(kind: AccountKind) -> Kind:
     """A mail account's kind as the engine's value (the server boxes are only for POP3 and IMAP)."""
     return MAIL_KINDS.get(kind, "pop3")
-
-
-def policy_of(chosen: object) -> Policy:
-    """A delete policy choice's data as the engine's value."""
-    return DELETE_POLICIES.get(str(chosen), "keep")
 
 
 def test_result_text(result: AccountCheckResult) -> str:

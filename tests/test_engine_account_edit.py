@@ -10,9 +10,10 @@ from tests.test_engine_commands import Setup, add_account, call, setup  # noqa: 
 __all__ = ["setup"]
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_engine_account_edit.py 4.5.626"
+__version__ = "test_engine_account_edit.py 4.8.668"
 
 # --- Version history ----------------------------------------------------
+# v4.8.668: the server copies as three tick boxes (D-373)
 # v4.5.626: the signature is no longer an account setting (the library of templates and signatures, B-24, D-358): the summary tells the
 #           account's texts, account.edit takes no signature (the owner's approval of 2026-11-18)
 # v0.0.69: Accounts are told apart by user name, incoming server and protocol
@@ -44,12 +45,13 @@ def test_servers_ports_security_and_policy_can_be_changed(setup: Setup) -> None:
     after = call(
         setup.engine, "account.edit", account=setup.account_id, incoming_host="pop.example.org", incoming_port=110, incoming_security="starttls",
         outgoing_host="smtp.example.org", outgoing_port=25, outgoing_security="none", username="new-user", outgoing_username="new-out",
-        delete_policy="delete_after_days", delete_days=7,
+        remove_after_days=True, delete_days=7, remove_when_deleted=True,
     )
     assert (after.incoming_host, after.incoming_port, after.incoming_security, after.incoming_username) == ("pop.example.org", 110, "starttls", "new-user")
     assert (after.outgoing_host, after.outgoing_port, after.outgoing_security, after.outgoing_username) == ("smtp.example.org", 25, "none", "new-out")
-    assert after.delete_policy == "delete_after_days" and after.delete_days == 7
-    assert call(setup.engine, "account.policy", account=setup.account_id, policy="keep").delete_days == 30
+    assert (after.leave_on_server, after.remove_after_days, after.delete_days, after.remove_when_deleted) == (True, True, 7, True)
+    kept = call(setup.engine, "account.policy", account=setup.account_id, leave_on_server=True)
+    assert (kept.leave_on_server, kept.remove_after_days, kept.delete_days, kept.remove_when_deleted) == (True, False, 30, False)
 
 
 def test_passwords_are_stored_only_when_given(setup: Setup) -> None:
@@ -65,7 +67,7 @@ def test_passwords_are_stored_only_when_given(setup: Setup) -> None:
 
 def test_bad_values_change_nothing(setup: Setup) -> None:
     before = summary(setup)
-    for values in ({"email_address": "nobody"}, {"email_address": "a@"}, {"username": "  "}, {"incoming_port": 0}, {"outgoing_port": 70000}, {"incoming_host": " "}, {"delete_days": 0, "delete_policy": "delete_after_days"}):
+    for values in ({"email_address": "nobody"}, {"email_address": "a@"}, {"username": "  "}, {"incoming_port": 0}, {"outgoing_port": 70000}, {"incoming_host": " "}, {"delete_days": 0, "remove_after_days": True}):
         with pytest.raises((UsageError, ConfigurationError)):
             call(setup.engine, "account.edit", account=setup.account_id, password="must-not-be-kept", **values)
     assert summary(setup) == before

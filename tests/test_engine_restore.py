@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from chrono_mail.config import AccountSettings, Action, AppConfig, Condition, Pop3DeletePolicy, Rule, RuleSet, ServerRole, load_rules, save_rules
+from chrono_mail.config import AccountSettings, Action, AppConfig, Condition, Rule, RuleSet, ServerRole, load_rules, save_rules
 from chrono_mail.core import LOCAL_ACCOUNT_ID, AccountKind, ChronoMailError, CollectionKind, FolderRole, MessageFlag, MessageRef
 from chrono_mail.engine import Engine, backup, build_registry, restore
 from chrono_mail.engine.backup import cancel_backup
@@ -41,9 +41,10 @@ from chrono_mail.mime import with_extra_headers
 from tests.mailfactory import raw_message
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_engine_restore.py 3.6.353"
+__version__ = "test_engine_restore.py 4.8.668"
 
 # --- Version history ----------------------------------------------------
+# v4.8.668: the server copies as three tick boxes (D-373)
 # v3.6.353: the files are compared as they lie at rest, the kept index connections let go (D-266)
 # v3.6.351: a message that moves during the backup's search is found, never left out; this computer's damaged tags file never
 #           stops the restore; a damaged record of the server or file of an account leaves out
@@ -925,7 +926,7 @@ def test_an_older_backup_of_an_account_kept_in_local_folders_never_names_a_messa
     first = _computer(tmp_path / "first")
     shop = _add_local_pop3(first)
     settings = first.config().find(shop)
-    first.change_config(lambda fresh: fresh.with_account(dataclasses.replace(settings, pop3=dataclasses.replace(settings.pop3, policy=Pop3DeletePolicy.DELETE_WHEN_DELETED_LOCALLY))))
+    first.change_config(lambda fresh: fresh.with_account(dataclasses.replace(settings, pop3=dataclasses.replace(settings.pop3, remove_after_days=False, remove_when_deleted=True))))
     fetched = _downloaded(first, shop, 1, local=True)
     BACKUP_MAKE.answer(REGISTRY.run(first, BACKUP_MAKE.id, {"path": str(tmp_path / "both.cmz"), "accounts": (shop, "local-folders"), "passwords": False}))
     _as_older_backup(tmp_path / "both.cmz", shop, f"D\tuid-later\t{'f' * 32}\t1000001\n")
@@ -941,7 +942,7 @@ def test_an_older_backup_never_names_a_message_it_lacks(tmp_path: Path, version_
     first = _computer(tmp_path / "first")
     anna = _anna(first)
     settings = first.config().find(anna)
-    first.change_config(lambda fresh: fresh.with_account(dataclasses.replace(settings, pop3=dataclasses.replace(settings.pop3, policy=Pop3DeletePolicy.DELETE_WHEN_DELETED_LOCALLY))))
+    first.change_config(lambda fresh: fresh.with_account(dataclasses.replace(settings, pop3=dataclasses.replace(settings.pop3, remove_after_days=False, remove_when_deleted=True))))
     fetched = _downloaded(first, anna, 1)
     _backup(first, tmp_path / "all.cmz", protected=False)
     if version_older:

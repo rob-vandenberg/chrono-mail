@@ -7,7 +7,6 @@ from chrono_mail.config.model import (
     ACCOUNT_ID_PATTERN,
     AccountSettings,
     AppConfig,
-    Pop3DeletePolicy,
     Pop3Options,
     fingerprints_for,
     server_pin,
@@ -25,9 +24,10 @@ from chrono_mail.config.sidebar import LOCAL_FOLDER_KINDS, Group, Pin, Sidebar, 
 from chrono_mail.config.rules import Action, Condition, Rule, RuleSet, load_rules, new_rule_id, parse_rules, rules_to_text, save_rules
 
 # --- Version ------------------------------------------------------------
-__version__ = "__init__.py 2.3.320"
+__version__ = "__init__.py 4.8.668"
 
 # --- Version history ----------------------------------------------------
+# v4.8.668: Pop3DeletePolicy is gone: Pop3Options holds three tick boxes (D-373)
 # v2.3.320: Export profile_directories (D-243)
 # v1.1.204: Export LOCAL_FOLDER_KINDS
 # v0.5.135: Export TagEntry, TAG_KINDS and TAG_SHORTCUTS
@@ -80,7 +80,6 @@ __all__ = [
     "InMemoryPasswordStore",
     "KeyringPasswordStore",
     "PasswordStore",
-    "Pop3DeletePolicy",
     "Pop3Options",
     "ServerRole",
     "config_to_text",

@@ -12,7 +12,6 @@ from chrono_mail.config import (
     save_sidebar,
     AccountSettings,
     AppConfig,
-    Pop3DeletePolicy,
     Pop3Options,
     ServerRole,
     fingerprints_for,
@@ -56,9 +55,10 @@ from chrono_mail.store import Store
 from chrono_mail.core.words import digits
 
 # --- Version ------------------------------------------------------------
-__version__ = "commands_accounts.py 4.8.665"
+__version__ = "commands_accounts.py 4.8.668"
 
 # --- Version history ----------------------------------------------------
+# v4.8.668: POP3's server copies are three tick boxes in account.add, account.edit, account.policy and the summary (the owner, D-373)
 # v4.8.665: account.refuse-certificate keeps a certificate refused for good (Do not connect with Don't ask me again); accepting it
 #           takes the refusal back and the other way round; account.forget-certificates forgets both; certificate.inspect tells a refused one;
 #           account.add takes refused_certificate (the owner, Q155, D-299)
@@ -120,7 +120,6 @@ __version__ = "commands_accounts.py 4.8.665"
 
 Security = Literal["tls", "starttls", "none", "tls-unchecked"]  # tls-unchecked: encrypted, the certificate not checked (weak; the person's own choice, D-299)
 Kind = Literal["pop3", "imap"]
-Policy = Literal["keep", "delete_after_download", "delete_after_days", "delete_when_deleted_locally"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,8 +137,10 @@ class AccountAddParameters:
     outgoing_username: str | None = field(default=None, metadata=option("The SMTP sign-in name, when it differs from the incoming one"))
     outgoing_password: str | None = field(default=None, metadata=option("The SMTP password, when it differs from the incoming one", secret=True))
     encrypted: bool = field(default=True, metadata=option("Encrypt the stored messages on disk (the default)"))
-    delete_policy: Policy = field(default="keep", metadata=option("What happens to a message on the server after it was downloaded and verified"))
-    delete_days: int = field(default=30, metadata=option("Days before deleting, for delete_after_days"))
+    leave_on_server: bool = field(default=True, metadata=option("POP3: leave a copy of messages on the server (off: removed once downloaded and verified)"))
+    remove_after_days: bool = field(default=True, metadata=option("POP3: remove a copy left on the server after delete_days days"))
+    delete_days: int = field(default=30, metadata=option("POP3: the days before a copy left on the server is removed"))
+    remove_when_deleted: bool = field(default=False, metadata=option("POP3: remove a copy left on the server when the message is deleted from Trash"))
     kind: Kind = field(default="pop3", metadata=option("pop3 (mail is downloaded) or imap (the mail stays on the server and is kept in step)"))
     trusted_certificate: tuple[str, ...] = field(default=(), metadata=option("The SHA-256 fingerprint of a server certificate to accept (repeat for more); see certificate.inspect"))
     refused_certificate: tuple[str, ...] = field(default=(), metadata=option("A server certificate refused for good, host:port=fingerprint (repeat for more)"))
@@ -209,7 +210,7 @@ def account_add(engine: Engine, parameters: AccountAddParameters) -> AccountAddR
         ServerSettings(parameters.outgoing_host.strip(), parameters.outgoing_port, _security(parameters.outgoing_security), parameters.outgoing_username or parameters.username),
     )
     settings = AccountSettings(
-        account, Pop3Options(Pop3DeletePolicy(parameters.delete_policy), parameters.delete_days), parameters.encrypted,
+        account, Pop3Options(parameters.leave_on_server, parameters.remove_after_days, parameters.delete_days, parameters.remove_when_deleted), parameters.encrypted,
         trusted_certificates=_pins(parameters.trusted_certificate), refused_certificates=_pins(parameters.refused_certificate), storage=parameters.storage, account_name=parameters.account_name.strip(),
         outgoing_same_login=parameters.outgoing_username in (None, parameters.username) and parameters.outgoing_password in (None, parameters.password),
     )
@@ -448,8 +449,10 @@ class AccountSummary:
     encrypted: bool
     incoming: str
     outgoing: str
-    delete_policy: str
+    leave_on_server: bool = True  # POP3's three tick boxes (D-373)
+    remove_after_days: bool = True
     delete_days: int = 30
+    remove_when_deleted: bool = False
     texts: AccountTexts = AccountTexts()  # the templates and signatures it puts in by itself (B-24, D-358)
     incoming_host: str = ""
     incoming_port: int = 0
@@ -492,8 +495,10 @@ def _summary(item: AccountSettings, accounts: tuple[AccountSettings, ...] = ()) 
         item.encrypted,
         f"{item.account.incoming.host}:{item.account.incoming.port} ({item.account.incoming.security.value})",
         f"{item.account.outgoing.host}:{item.account.outgoing.port} ({item.account.outgoing.security.value})",
-        item.pop3.policy.value,
+        item.pop3.leave_on_server,
+        item.pop3.remove_after_days,
         item.pop3.days,
+        item.pop3.remove_when_deleted,
         item.texts,
         item.account.incoming.host,
         item.account.incoming.port,
@@ -575,15 +580,17 @@ def account_remove(engine: Engine, parameters: AccountParameters) -> AccountRemo
 @dataclass(frozen=True, slots=True)
 class AccountPolicyParameters:
     account: str = field(metadata=option("The account"))
-    policy: Policy = field(metadata=option("What happens to a message on the server after it was downloaded and verified"))
-    days: int = field(default=30, metadata=option("Days before deleting, for delete_after_days"))
+    leave_on_server: bool = field(metadata=option("Leave a copy of messages on the server (off: removed once downloaded and verified)"))
+    remove_after_days: bool = field(default=False, metadata=option("Remove a copy left on the server after the days"))
+    days: int = field(default=30, metadata=option("The days before a copy left on the server is removed"))
+    remove_when_deleted: bool = field(default=False, metadata=option("Remove a copy left on the server when the message is deleted from Trash"))
 
 
 def account_policy(engine: Engine, parameters: AccountPolicyParameters) -> AccountSummary:
     config = engine.config()
     settings = engine.resolve_account(parameters.account, config)
     account_id = settings.account.account_id
-    pop3 = Pop3Options(Pop3DeletePolicy(parameters.policy), parameters.days)
+    pop3 = Pop3Options(parameters.leave_on_server, parameters.remove_after_days, parameters.days, parameters.remove_when_deleted)
     config = engine.change_config(lambda fresh: fresh.with_account(replace(fresh.find(account_id), pop3=pop3)))
     return _summary(config.find(account_id))
 
@@ -604,8 +611,10 @@ class AccountEditParameters:
     outgoing_host: str | None = field(default=None, metadata=option("The SMTP server"))
     outgoing_port: int | None = field(default=None, metadata=option("The SMTP port"))
     outgoing_security: Security | None = field(default=None, metadata=option("tls, starttls or none"))
-    delete_policy: Policy | None = field(default=None, metadata=option("What happens to a message on the server after it was downloaded and verified"))
-    delete_days: int | None = field(default=None, metadata=option("Days before deleting, for delete_after_days"))
+    leave_on_server: bool | None = field(default=None, metadata=option("POP3: leave a copy of messages on the server (off: removed once downloaded and verified)"))
+    remove_after_days: bool | None = field(default=None, metadata=option("POP3: remove a copy left on the server after delete_days days"))
+    delete_days: int | None = field(default=None, metadata=option("POP3: the days before a copy left on the server is removed"))
+    remove_when_deleted: bool | None = field(default=None, metadata=option("POP3: remove a copy left on the server when the message is deleted from Trash"))
     in_send_receive: bool | None = field(default=None, metadata=option("Include this account in Send and Receive (off: only its own refresh reaches it)"))
     outgoing_same_login: bool | None = field(default=None, metadata=option("The outgoing server uses the sign-in name and password of the incoming one"))
     junk_filter: bool | None = field(default=None, metadata=option("New mail goes through the junk filter: junk to the Junk folder before the rules run"))
@@ -652,8 +661,10 @@ def account_edit(engine: Engine, parameters: AccountEditParameters) -> AccountSu
         raise UsageError("A sign-in name must not be empty")
     _refuse_same_account(config.accounts, account.kind, incoming.username, incoming.host, account.account_id)
     pop3 = Pop3Options(
-        settings.pop3.policy if parameters.delete_policy is None else Pop3DeletePolicy(parameters.delete_policy),
+        settings.pop3.leave_on_server if parameters.leave_on_server is None else parameters.leave_on_server,
+        settings.pop3.remove_after_days if parameters.remove_after_days is None else parameters.remove_after_days,
         settings.pop3.days if parameters.delete_days is None else parameters.delete_days,
+        settings.pop3.remove_when_deleted if parameters.remove_when_deleted is None else parameters.remove_when_deleted,
     )
     in_send_receive = settings.in_send_receive if parameters.in_send_receive is None else parameters.in_send_receive
     account_name = settings.account_name if parameters.account_name is None else parameters.account_name.strip()

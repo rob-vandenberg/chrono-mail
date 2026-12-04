@@ -2,7 +2,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
-from chrono_mail.config import Pop3DeletePolicy, Pop3Options
+from chrono_mail.config import Pop3Options
 from chrono_mail.core import LOCAL_ACCOUNT_ID, ConnectionSecurity, MessageFlag, ServerSettings
 from chrono_mail.engine.mailbox import open_mailbox
 from chrono_mail.protocols.pop3 import Pop3Client
@@ -15,9 +15,10 @@ from tests.test_engine_commands import add_account, call
 from tests.test_sync_pop3 import CLIENT_LIMITS, INBOX, LIMIT, World, make_world, messages
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_pop3_skip_known.py 0.5.133"
+__version__ = "test_pop3_skip_known.py 4.8.668"
 
 # --- Version history ----------------------------------------------------
+# v4.8.668: the server copies as three tick boxes (D-373)
 # v0.5.133: the header (TOP) is enough for a message that is here; a server without TOP still works
 # v0.5.132: Initial tests: a message that is already here is recorded as downloaded, not stored twice
 
@@ -59,7 +60,7 @@ def test_the_delete_policy_checks_the_copy_that_was_already_here(tmp_path: Path)
         server = ServerSettings("127.0.0.1", world.server.port, ConnectionSecurity.NONE, "user")
         with Pop3Client(server, "secret", CLIENT_LIMITS) as client:
             fetch_pop3(
-                client, world.store, world.index, world.state, INBOX, Pop3Options(Pop3DeletePolicy.DELETE_AFTER_DOWNLOAD), LIMIT, lambda: world.clock[0],
+                client, world.store, world.index, world.state, INBOX, Pop3Options(leave_on_server=False), LIMIT, lambda: world.clock[0],
                 already_here=already_here,
             )
         assert set(world.server.messages) == {"uid2"}  # uid1 verified here and deleted; uid3 downloaded and deleted; uid2 kept

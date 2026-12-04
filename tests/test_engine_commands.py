@@ -24,9 +24,10 @@ from tests.fakesmtp import FakeSmtpServer
 from tests.mailfactory import raw_message
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_engine_commands.py 4.4.607"
+__version__ = "test_engine_commands.py 4.8.668"
 
 # --- Version history ----------------------------------------------------
+# v4.8.668: the server copies as three tick boxes (D-373)
 # v4.4.607: accounts shown alike are told apart by their sign-in name (D-345)
 # v4.4.504: a part without a name of an unknown type gets no extension, never .bin (D-311)
 # v2.0.281: the index is opened inside its gate (a rebuild replaces it only when no command has it open, D-229)
@@ -177,10 +178,10 @@ def test_removing_an_account_keeps_the_mail(setup: Setup) -> None:
 
 
 def test_policy_change(setup: Setup) -> None:
-    call(setup.engine, "account.policy", account=setup.account_id, policy="delete_after_days", days=7)
+    call(setup.engine, "account.policy", account=setup.account_id, leave_on_server=True, remove_after_days=True, days=7)
     assert setup.engine.config().accounts[0].pop3.days == 7
     with pytest.raises(ConfigurationError):
-        call(setup.engine, "account.policy", account=setup.account_id, policy="delete_after_days", days=0)
+        call(setup.engine, "account.policy", account=setup.account_id, leave_on_server=True, remove_after_days=True, days=0)
 
 
 def test_key_status_export_and_restore_cycle(setup: Setup, tmp_path: Path) -> None:
@@ -271,7 +272,7 @@ def test_fetch_with_the_server_down(setup: Setup) -> None:
 
 
 def test_delete_after_download_policy_through_the_engine(setup: Setup) -> None:
-    call(setup.engine, "account.policy", account=setup.account_id, policy="delete_after_download")
+    call(setup.engine, "account.policy", account=setup.account_id, leave_on_server=False)
     result = call(setup.engine, "mail.fetch", account=setup.account_id)
     assert getattr(result, "deleted_on_server") == 3 and setup.pop.messages == {}
 

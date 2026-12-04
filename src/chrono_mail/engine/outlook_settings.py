@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 from chrono_mail.config import Rule, load_rules, save_rules
 from chrono_mail.core import AccountKind, ChronoMailError, ConfigurationError
 from chrono_mail.engine import outlook_windows
-from chrono_mail.engine.commands_accounts import AccountAddParameters, Policy, account_add
+from chrono_mail.engine.commands_accounts import AccountAddParameters, account_add
 from chrono_mail.engine.commands_signatures import add_texts, with_pictures_inside
 from chrono_mail.engine.outlook_rules import blocked_rules, junk_senders, rule_from_outlook
 from chrono_mail.engine.outlook_windows import Profile, ProfileAccount
@@ -18,9 +18,10 @@ from chrono_mail.engine.registry import UsageError
 from chrono_mail.engine.session import Engine
 
 # --- Version ------------------------------------------------------------
-__version__ = "outlook_settings.py 4.6.632"
+__version__ = "outlook_settings.py 4.8.668"
 
 # --- Version history ----------------------------------------------------
+# v4.8.668: a copy stays on the server or not, as the three tick boxes; its later removal is still not taken over (D-373)
 # v4.6.632: Every signature into Settings > Templates and Signatures as it is, its pictures inside; each account gets its New and
 #           Reply-Forward Signature as its choice for new mail, replies and forwards; the old signature field is no longer written (D-361)
 # v4.2.453: the imported rules are added under engine.rules_lock (D-302)
@@ -120,19 +121,14 @@ def scan_profile(engine: Engine) -> ProfileScan:
     )
 
 
-def _policy(source: ProfileAccount) -> tuple[Policy, int]:
-    """Only what is sure: a copy stays on the server, or not. Outlook's later removal is not taken over (the copy is kept)."""
-    return ("keep", 30) if source.leave_on_server else ("delete_after_download", 30)
-
-
 def _add_account(engine: Engine, source: ProfileAccount, notes: list[str]) -> str | None:
-    policy, days = _policy(source)
     try:
         result = account_add(engine, AccountAddParameters(
             display_name=source.display_name or source.email, email_address=source.email, username=source.incoming_user, password=source.password or "",
             incoming_host=source.incoming_host, outgoing_host=source.outgoing_host, incoming_port=source.incoming_port, incoming_security=source.incoming_security,
             outgoing_port=source.outgoing_port, outgoing_security=source.outgoing_security, outgoing_username=source.outgoing_user or None,
-            outgoing_password=source.outgoing_password if source.outgoing_user else None, delete_policy=policy, delete_days=days, kind=source.kind,
+            outgoing_password=source.outgoing_password if source.outgoing_user else None, kind=source.kind,
+            leave_on_server=source.leave_on_server, remove_after_days=False, remove_when_deleted=False,  # only what is sure: a copy stays, or not
             account_name=source.name if source.name != source.email else "",
         ))
     except ChronoMailError as error:

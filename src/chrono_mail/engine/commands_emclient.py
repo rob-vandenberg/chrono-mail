@@ -11,8 +11,9 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 from chrono_mail.config import Rule, ServerRole, load_rules, load_tags, new_rule_id, save_rules, save_tags
+from chrono_mail.config.model import MAXIMUM_DELETE_AFTER_DAYS
 from chrono_mail.core import LOCAL_ACCOUNT_ID, AccountKind, ChronoMailError, ConfigurationError, CollectionKind, FolderRole, MessageFlag, MessageRef, StorageError
-from chrono_mail.engine.commands_accounts import AccountAddParameters, Policy, account_add
+from chrono_mail.engine.commands_accounts import AccountAddParameters, account_add
 from chrono_mail.engine.commands_calendar import ImportParameters as EventImportParameters, event_import
 from chrono_mail.engine.commands_dav import AddDavParameters, SetDavParameters, account_add_dav, dav_set
 from chrono_mail.engine.commands_pim import CreateParameters, collection_create
@@ -52,9 +53,10 @@ from chrono_mail.store import clean_tags
 from chrono_mail.core.jsontext import load_json
 
 # --- Version ------------------------------------------------------------
-__version__ = "commands_emclient.py 4.6.630"
+__version__ = "commands_emclient.py 4.8.668"
 
 # --- Version history ----------------------------------------------------
+# v4.8.668: a POP3 account's three server-copy settings come over as they are, days and deleted together (OR-22, D-373)
 # v4.6.630: Templates and signatures is a choice and a part of its own (texts): also without Accounts and Rules; the scan counts them (D-359)
 # v4.5.629: the signatures and templates of the settings export into the library, each account's choices from them, and the "Sent from"
 #           tick; a name already in the library is skipped and its text left as it is (D-359)
@@ -446,14 +448,10 @@ def _journal_matches(engine: Engine, source: str) -> bool:
 # --- the import -----------------------------------------------------------------------------------
 
 
-def _policy(account: SourceAccount) -> tuple[Policy, int]:
-    if not account.leave_on_server:
-        return "delete_after_download", 30
-    if account.delete_after_days > 0:
-        return "delete_after_days", min(account.delete_after_days, 3650)
-    if account.remove_when_deleted:
-        return "delete_when_deleted_locally", 30
-    return "keep", 30
+def _server_copies(account: SourceAccount) -> tuple[bool, bool, int, bool]:
+    """Its three tick boxes as they are (D-373, OR-22): leave a copy, remove after the days (with the days), remove when deleted."""
+    days = min(account.delete_after_days, MAXIMUM_DELETE_AFTER_DAYS) if account.delete_after_days > 0 else 30
+    return account.leave_on_server, account.leave_on_server and account.delete_after_days > 0, days, account.leave_on_server and account.remove_when_deleted
 
 
 def _import_accounts(
@@ -480,7 +478,7 @@ def _import_accounts(
             continue
         email = source.email_address or (source.incoming.username if "@" in source.incoming.username else "")
         pop3 = source.kind == "pop3"
-        policy, days = _policy(source) if pop3 else ("keep", 30)
+        leave, after_days, days, when_deleted = _server_copies(source) if pop3 else (True, False, 30, False)
         incoming, outgoing = source.incoming, source.outgoing
         different_login = outgoing.username and outgoing.username != incoming.username
         try:
@@ -492,7 +490,8 @@ def _import_accounts(
                     incoming_port=incoming.port or (110 if pop3 else 143), incoming_security=incoming.security, outgoing_port=outgoing.port or 25,
                     outgoing_security=outgoing.security, outgoing_username=outgoing.username if different_login else None,
                     outgoing_password=outgoing.password if outgoing.password != incoming.password else None,
-                    delete_policy=policy, delete_days=days, kind="pop3" if pop3 else "imap", storage="local" if pop3 and source.uid not in own_stores else "own",
+                    leave_on_server=leave, remove_after_days=after_days, delete_days=days, remove_when_deleted=when_deleted,
+                    kind="pop3" if pop3 else "imap", storage="local" if pop3 and source.uid not in own_stores else "own",
                 ),
             )
         except ChronoMailError as error:

@@ -5,7 +5,7 @@ at all, and every rule Outlook cannot hold named with why."""
 from collections.abc import Sequence
 from pathlib import Path
 
-from chrono_mail.config import AccountSettings, Pop3DeletePolicy, load_rules
+from chrono_mail.config import AccountSettings, load_rules
 from chrono_mail.core import AccountKind, ConnectionSecurity
 from chrono_mail.engine import outlook_windows
 from chrono_mail.engine.outlook_rules import OutlookRuleSpec, rule_to_outlook
@@ -15,9 +15,10 @@ from chrono_mail.engine.session import Engine
 from chrono_mail.store.atomic import replace_file_atomically
 
 # --- Version ------------------------------------------------------------
-__version__ = "outlook_profile.py 4.2.441"
+__version__ = "outlook_profile.py 4.8.668"
 
 # --- Version history ----------------------------------------------------
+# v4.8.668: leave on server and its days from the three tick boxes (D-373)
 # v4.2.441: the weak security (D-299) is exported as TLS: that program has no choice without the check
 # v4.2.386: Initial version: accounts to an Outlook profile file (.prf, no passwords), rules into a running Outlook
 
@@ -99,8 +100,8 @@ def profile_account(settings: AccountSettings) -> ProfileAccount | None:
     if account.kind not in (AccountKind.POP3, AccountKind.IMAP):
         return None
     pop3 = account.kind is AccountKind.POP3
-    leave = not pop3 or settings.pop3.policy is not Pop3DeletePolicy.DELETE_AFTER_DOWNLOAD
-    days = settings.pop3.days if pop3 and settings.pop3.policy is Pop3DeletePolicy.DELETE_AFTER_DAYS else 0
+    leave = not pop3 or settings.pop3.leave_on_server
+    days = settings.pop3.days if pop3 and settings.pop3.leave_on_server and settings.pop3.remove_after_days else 0
     different = not settings.outgoing_same_login and account.outgoing.username != account.incoming.username
     return ProfileAccount(
         "pop3" if pop3 else "imap", settings.account_name or account.email_address, account.email_address, account.display_name, account.incoming.host,
@@ -121,7 +122,7 @@ def export_accounts_prf(engine: Engine, account_ids: Sequence[str], path: Path) 
             notes.append(f"{settings.account.email_address or settings.account_name or 'Local Folders'}: only POP3 and IMAP accounts go into the profile file")
             continue
         accounts.append(found)
-        if settings.pop3.policy in (Pop3DeletePolicy.DELETE_AFTER_DAYS, Pop3DeletePolicy.DELETE_WHEN_DELETED_LOCALLY) and found.kind == "pop3":
+        if settings.pop3.leave_on_server and not settings.pop3.keeps_everything and found.kind == "pop3":
             notes.append(f"{found.email}: copies stay on the server; set when Outlook removes them in its account settings")
     if not accounts:
         raise UsageError("Choose a POP3 or IMAP account to export")

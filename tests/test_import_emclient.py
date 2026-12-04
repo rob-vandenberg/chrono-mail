@@ -7,7 +7,7 @@ from typing import Any  # command results are command-specific dataclasses
 
 import pytest
 
-from chrono_mail.config import ServerRole, load_rules
+from chrono_mail.config import Pop3Options, ServerRole, load_rules
 from chrono_mail.core import LOCAL_ACCOUNT_ID, AccountKind, CollectionKind, MessageFlag, MessageRef
 from chrono_mail.engine import Engine, UsageError
 from chrono_mail.engine import commands_emclient
@@ -26,9 +26,10 @@ from tests.test_emclient_source import (
 from tests.test_engine_commands import call
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_import_emclient.py 4.6.630"
+__version__ = "test_import_emclient.py 4.8.668"
 
 # --- Version history ----------------------------------------------------
+# v4.8.668: the server copies as three tick boxes (D-373)
 # v4.6.630: Templates and signatures is a choice of its own: unticked nothing, ticked alone everything; the scan counts them (D-359)
 # v4.5.629: signatures and templates come into the library and become the accounts' choices; a name already there is skipped and its
 #           text left as it is; a choice already made stays; a second import adds nothing (D-359)
@@ -68,7 +69,7 @@ class Exports:
 
 
 def make_exports(folder: Path) -> Exports:
-    accounts = [FakeAccount("a1", "a1@example.com", "a1login"), FakeAccount("a2", "a2@example.com", "a2login", days=7)]
+    accounts = [FakeAccount("a1", "a1@example.com", "a1login"), FakeAccount("a2", "a2@example.com", "a2login", days=7, remove="true")]
     rules = [
         rule_xml("To clients", ui_rule({"usingAccount": "a1@example.com", "moveToFolder": "/Local Folders/Clients", "terminateProcessing": ""}), "SpecifiedAccount", "a1"),
         rule_xml("Blocked", ui_rule({"fromPeople": words("spam@example.com"), "moveToFolder": "special://spam", "terminateProcessing": ""}), kind="Blacklist"),
@@ -115,7 +116,7 @@ def test_everything_is_imported_in_one_run(tmp_path: Path) -> None:
     first = engine.config().find(accounts["a1@example.com"].account_id)
     assert (first.storage, first.skip_known_mail, first.account.incoming.port, first.account.incoming.security.value, first.account.display_name) == ("local", True, 110, "starttls", "Person a1")
     assert engine.passwords.get(first.account.account_id, ServerRole.INCOMING) == "Secret12"
-    assert engine.config().find(accounts["a2@example.com"].account_id).pop3.days == 7
+    assert engine.config().find(accounts["a2@example.com"].account_id).pop3 == Pop3Options(True, True, 7, True)  # days and deleted both (OR-22, D-373)
     rule, blocked = load_rules(engine.directories.rules_file).rules
     assert rule.accounts == (first.account.account_id,) and rule.name == "To clients"
     assert (blocked.name, blocked.accounts, [action.type for action in blocked.actions]) == ("Blocked", (), ["mark_junk", "stop"])

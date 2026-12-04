@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 from typing import Any  # json.load returns untyped data; every value is checked below
 
-from chrono_mail.config.model import AccountSettings, AccountTexts, AppConfig, Pop3DeletePolicy, Pop3Options
+from chrono_mail.config.model import AccountSettings, AccountTexts, AppConfig, Pop3Options
 from chrono_mail.core import (
     Account,
     AccountKind,
@@ -18,9 +18,10 @@ from chrono_mail.core import (
 from chrono_mail.core.jsontext import load_json
 
 # --- Version ------------------------------------------------------------
-__version__ = "files.py 4.8.665"
+__version__ = "files.py 4.8.668"
 
 # --- Version history ----------------------------------------------------
+# v4.8.668: pop3 holds the three tick boxes; a file with the one old choice is read so the account does what it did (D-373)
 # v4.8.665: an account's refused_certificates are read and written (the owner, Q155, D-299)
 # v4.6.646: google_client_id read and saved with the account (B-34, D-364)
 # v4.5.626: texts (the account's templates and signatures) read and saved with the account (B-24, D-358)
@@ -70,6 +71,30 @@ def _server(data: object, where: str) -> ServerSettings:
     return ServerSettings(_text(data, "host", where), port, security, _text(data, "username", where))
 
 
+OLD_POLICIES: dict[str, tuple[bool, bool, bool]] = {  # the one choice before D-373: leave a copy, remove after the days, remove when deleted
+    "keep": (True, False, False),
+    "delete_after_download": (False, False, False),
+    "delete_after_days": (True, True, False),
+    "delete_when_deleted_locally": (True, False, True),
+}
+
+
+def _server_copies(pop3: dict[str, Any], days: int, where: str) -> Pop3Options:
+    """The three tick boxes (D-373); a file written before them holds one choice, read so the account does exactly what it did."""
+    if "leave_on_server" not in pop3:
+        chosen = OLD_POLICIES.get(str(pop3.get("policy", "keep")))
+        if chosen is None:
+            raise ConfigurationError(f"Setting '{where}.pop3.policy' has an unknown value")
+        return Pop3Options(chosen[0], chosen[1], days, chosen[2])
+    ticks: list[bool] = []
+    for name in ("leave_on_server", "remove_after_days", "remove_when_deleted"):
+        value = pop3.get(name, False)
+        if not isinstance(value, bool):
+            raise ConfigurationError(f"Setting '{where}.pop3.{name}' is not true or false")
+        ticks.append(value)
+    return Pop3Options(ticks[0], ticks[1], days, ticks[2])
+
+
 def _account(data: object, position: int) -> AccountSettings:
     where = f"accounts[{position}]"
     if not isinstance(data, dict):
@@ -81,13 +106,10 @@ def _account(data: object, position: int) -> AccountSettings:
     pop3 = data.get("pop3", {})
     if not isinstance(pop3, dict):
         raise ConfigurationError(f"Setting '{where}.pop3' is not an object")
-    try:
-        policy = Pop3DeletePolicy(pop3.get("policy", Pop3DeletePolicy.KEEP.value))
-    except ValueError:
-        raise ConfigurationError(f"Setting '{where}.pop3.policy' has an unknown value") from None
     days = pop3.get("days", Pop3Options().days)
     if not isinstance(days, int) or isinstance(days, bool):
         raise ConfigurationError(f"Setting '{where}.pop3.days' is not a number")
+    server_copies = _server_copies(pop3, days, where)
     encrypted = data.get("encrypted", True)
     if not isinstance(encrypted, bool):
         raise ConfigurationError(f"Setting '{where}.encrypted' is not true or false")
@@ -164,7 +186,7 @@ def _account(data: object, position: int) -> AccountSettings:
         if not isinstance(auto_schedule, bool):
             raise ConfigurationError(f"Setting '{where}.dav_auto_schedule' is not true or false")
         return AccountSettings(
-            account, Pop3Options(policy, days), encrypted, signature, tuple(pins), refused_certificates=tuple(refused), storage=storage, dav_url=dav_url, dav_username=dav_username,
+            account, server_copies, encrypted, signature, tuple(pins), refused_certificates=tuple(refused), storage=storage, dav_url=dav_url, dav_username=dav_username,
             dav_left_out=tuple(left_out), outgoing_same_login=same_login, account_name=account_name, skip_known_mail=skip_known,
             calendar_palette=_palette(data.get("calendar_palette"), where), calendar_own_colour_name=own_colour_name,
             calendar_timed_background=timed_background,
@@ -254,7 +276,12 @@ def config_to_text(config: AppConfig) -> str:
                     "encrypted": settings.encrypted,
                     "incoming": _server_data(settings.account.incoming),
                     "outgoing": _server_data(settings.account.outgoing),
-                    "pop3": {"policy": settings.pop3.policy.value, "days": settings.pop3.days},
+                    "pop3": {
+                        "leave_on_server": settings.pop3.leave_on_server,
+                        "remove_after_days": settings.pop3.remove_after_days,
+                        "days": settings.pop3.days,
+                        "remove_when_deleted": settings.pop3.remove_when_deleted,
+                    },
                     "signature": settings.signature,
                     "texts": _texts_data(settings.texts),
                     "trusted_certificates": list(settings.trusted_certificates),
