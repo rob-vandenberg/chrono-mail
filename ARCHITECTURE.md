@@ -17,7 +17,7 @@ All code lives in the package `chrono_mail` (src layout: `src/chrono_mail/`).
 
 | Module | Responsibility |
 |---|---|
-| `core` | Pure data model: Account, Folder, MessageRef, Flags, error types, colours (`core/colours.py`, D-158), the thin door to the OS credential store (`core/credentials.py`, D-220). No other I/O. |
+| `core` | Pure data model: Account, Folder, MessageRef, Flags, error types, colours (`core/colours.py`, D-158), the thin door to the OS credential store (`core/credentials.py`, D-220; the Secret Service wallet through `core/secretservice.py`, which never uses a session the wallet works out wrongly and checks every answer, D-374). No other I/O. |
 | `crypto` | Key management, encryption and decryption of message files. |
 | `mime` | Parsing and building messages (wraps the standard `email` package), robust against malformed input. |
 | `config` | Settings, account definitions, credentials (through the OS credential store). |

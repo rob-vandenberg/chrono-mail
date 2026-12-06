@@ -6,6 +6,7 @@ See also: [[storage]]
 - [[D-026]] Settings file and passwords
 - [[D-170]] Missing key versus unreachable wallet
 - [[D-127]] Credential store failures are errors
+- [[D-374]] The wallet never gives a wrong password
 - [[D-260]] Recovery code shown until stored
 - [[D-035]] Missing key at start
 - [[D-043]] Export, source view and printing

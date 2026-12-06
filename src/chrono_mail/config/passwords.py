@@ -4,9 +4,11 @@ from typing import Protocol
 from chrono_mail.core import SERVICE_NAME, ConfigurationError, CredentialBackend, CredentialEntries, CredentialFailure
 
 # --- Version ------------------------------------------------------------
-__version__ = "passwords.py 4.6.646"
+__version__ = "passwords.py 4.8.669"
 
 # --- Version history ----------------------------------------------------
+# v4.8.669: KeyringPasswordStore: each password is read from the wallet once per run and kept in memory, never on disk; saving and removing
+#           change it at once (the owner, Q170, D-374)
 # v4.6.646: ServerRole.GOOGLE_SECRET: the client secret of the Google project a Google account signs in through (B-34, D-364)
 # v4.2.459: KeyringPasswordStore.entries and entry_name: a profile's entries move to its wallet name without "/" (D-274)
 # v3.6.371: label: a password's entry gets a label a person can read in the wallet; a label that cannot be written never fails anything (B-23, D-275)
@@ -62,10 +64,12 @@ class InMemoryPasswordStore:
 
 
 class KeyringPasswordStore:
-    """Keeps passwords in the operating system's credential store."""
+    """Keeps passwords in the operating system's credential store. Each one is read from it once per run and kept in memory, never on disk;
+    a password changed in the wallet itself is seen at the next start (the owner, Q170, D-374)."""
 
     def __init__(self, service: str = SERVICE_NAME, backend: CredentialBackend | None = None, former: str = "") -> None:
         self._entries: CredentialEntries = CredentialEntries(service, backend, former=former)  # former: a profile's name before 4.2.459 (D-274)
+        self._known: dict[tuple[str, ServerRole], str] = {}  # the passwords read or saved in this run (D-374); one not stored is asked again
 
     @staticmethod
     def entry_name(account_id: str, role: ServerRole) -> str:
@@ -79,22 +83,32 @@ class KeyringPasswordStore:
         return self._entries
 
     def get(self, account_id: str, role: ServerRole) -> str | None:
+        known = self._known.get((account_id, role))
+        if known is not None:
+            return known
         try:
-            return self._entries.read(self._name(account_id, role))
+            value = self._entries.read(self._name(account_id, role))
         except CredentialFailure as failure:
             raise ConfigurationError(f"The credential store could not be read: {failure.reason}") from None
+        if value is not None:
+            self._known[(account_id, role)] = value
+        return value
 
     def set(self, account_id: str, role: ServerRole, password: str) -> None:
         try:
             self._entries.write(self._name(account_id, role), password)
         except CredentialFailure as failure:
+            self._known.pop((account_id, role), None)  # what the wallet holds now is not known: read again
             raise ConfigurationError(f"The credential store refused the password: {failure.reason}") from None
+        self._known[(account_id, role)] = password
 
     def delete(self, account_id: str, role: ServerRole) -> None:
         try:
             self._entries.remove(self._name(account_id, role))
         except CredentialFailure as failure:
+            self._known.pop((account_id, role), None)
             raise ConfigurationError(f"The credential store could not delete the password: {failure.reason}") from None
+        self._known.pop((account_id, role), None)
 
     def label(self, account_id: str, role: ServerRole, text: str) -> bool:
         try:

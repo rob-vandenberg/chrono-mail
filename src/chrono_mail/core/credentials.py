@@ -10,9 +10,11 @@ from keyring.backends.Windows import WinVaultKeyring
 from keyring.backends.chainer import ChainerBackend
 
 # --- Version ------------------------------------------------------------
-__version__ = "credentials.py 4.2.459"
+__version__ = "credentials.py 4.8.669"
 
 # --- Version history ----------------------------------------------------
+# v4.8.669: the Secret Service wallet is read and written through secretservice.py: the KDE wallet worked the key of about 1 session in
+#           150 out wrongly, which gave a wrong password without an error (D-374)
 # v4.2.459: CredentialEntries.under (the same store under another wallet name) and move_entry (an entry moved to another wallet name: written,
 #           read back, only then removed; a garbled one stays)
 # v3.6.372: Windows: the readable text is the entry's User name (Credential Manager shows it when the entry is opened; the row title is the
@@ -100,15 +102,26 @@ def _windows_remove(backend: WinVaultKeyring, service: str, username: str) -> No
 
 def _labeller(backend: object) -> Callable[[str, str, str], None] | None:
     """How entries of this store get a readable label, or None for a store that shows only the lookup name (macOS, KWallet's own)."""
-    if isinstance(backend, ChainerBackend):  # several stores at once: the first one takes every new entry, so its labels are the ones shown
-        chained = backend.backends
+    chained: object = getattr(backend, "backends", None)  # several stores at once (keyring's chain or ours, D-374): the first one takes
+    if isinstance(chained, (list, tuple)):  # every new entry, so its labels are the ones shown
         backend = chained[0] if chained else None
+    backend = getattr(backend, "keyring_backend", backend)  # a Secret Service store made safe (D-374): keyring's own store labels it
     if isinstance(backend, SecretServiceKeyring):
         return _secret_service_labeller(backend)
     if isinstance(backend, WinVaultKeyring):
         return _windows_labeller(backend)
     set_label = getattr(backend, "set_label", None)  # getattr: a test double that keeps labels (LabelledBackend)
     return cast("LabelledBackend", backend).set_label if callable(set_label) else None
+
+
+def _safe(backend: CredentialBackend) -> CredentialBackend:
+    """The person's own store, a Secret Service wallet in it read and written safely (D-374)."""
+    chained = list(backend.backends) if isinstance(backend, ChainerBackend) else [backend]
+    if not any(isinstance(one, SecretServiceKeyring) for one in chained):
+        return backend  # Windows, macOS, KWallet's own: as keyring has it
+    from chrono_mail.core.secretservice import SafeChain, made_safe  # here only: SecretStorage is there only where the Secret Service is
+
+    return SafeChain([made_safe(one) for one in chained]) if isinstance(backend, ChainerBackend) else made_safe(backend)
 
 
 class CredentialFailure(Exception):
@@ -159,7 +172,7 @@ class CredentialEntries:
         self, service: str = SERVICE_NAME, backend: CredentialBackend | None = None, time_limit: float = STORE_TIME_LIMIT, former: str = "",
     ) -> None:
         self._service: str = service
-        self._backend: CredentialBackend = backend if backend is not None else keyring.get_keyring()
+        self._backend: CredentialBackend = backend if backend is not None else _safe(keyring.get_keyring())  # D-374
         self._limit: float = time_limit
         self._former: str = former  # the wallet name these entries had before (a profile's, D-274): read there too until moved; "" none
 
