@@ -86,19 +86,19 @@ Open a terminal in the folder where the file was downloaded, and type the line f
 Ubuntu, Kubuntu, Linux Mint, Debian:
 
 ```bash
-sudo apt install ./chrono-mail_*_amd64.deb
+sudo apt install ./chrono-mail-*-amd64.deb
 ```
 
 Fedora:
 
 ```bash
-sudo dnf install ./chrono-mail_*_x86_64.rpm
+sudo dnf install ./chrono-mail-*-x86_64.rpm
 ```
 
 openSUSE:
 
 ```bash
-sudo zypper install ./chrono-mail_*_x86_64.rpm
+sudo zypper install ./chrono-mail-*-x86_64.rpm
 ```
 
 If the folder holds more than one Chrono Mail file, type the full name of the newest one instead of the `*`.

@@ -8,3 +8,4 @@ Read before work on installers, updates, Windows builds.
 - [[D-284]] Start at login
 - [[D-123]] Installers per platform
 - [[D-293]] Check for updates never on its own
+- [[D-375]] Installer names with hyphens, both names in the next release

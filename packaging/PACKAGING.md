@@ -1,16 +1,16 @@
 # PACKAGING.md: making the installers
 
-*Version 4.4.507. Read this file completely before building. It is written for the agent (and the person) that builds
-the installers on one of the two machines. The project rules (AGENTS.md, PY-DEVELOPMENT-RULES.md) apply: change no code and
+*Version 5.0.670. Read this file completely before building. It is written for the agent (and the person) that builds
+the installers on one of the two machines. The project rules (AGENTS.md) apply: change no code and
 release nothing without the owner's "Proceed"; report every problem instead of working around it.*
 
 ## 1. What we make, and where
 
 | File | Made on | By |
 |---|---|---|
-| `dist/chrono-mail_<version>_amd64.deb` | the Linux machine (Kubuntu) | `packaging/package_linux.sh` |
-| `dist/chrono-mail_<version>_x86_64.rpm` | the Linux machine (Kubuntu) | `packaging/package_linux.sh` |
-| `dist\chrono-mail_<version>_x64_setup.exe` | the Windows machine (the Windows computer) | `packaging\build_windows.ps1` |
+| `dist/chrono-mail-<version>-amd64.deb` | the Linux machine (Kubuntu) | `packaging/package_linux.sh` |
+| `dist/chrono-mail-<version>-x86_64.rpm` | the Linux machine (Kubuntu) | `packaging/package_linux.sh` |
+| `dist\chrono-mail-<version>-x64-setup.exe` | the Windows machine (the Windows computer) | `packaging\build_windows.ps1` |
 
 `<version>` is the version in `pyproject.toml`. All three are built from the **same pushed version** (the same git tag),
 then attached to the GitHub release of that version (section 5).
@@ -85,16 +85,16 @@ packaging/package_linux.sh --build
   the menu entry `/usr/share/applications/chrono-mail.desktop` and the icon. `packaging/nfpm.yaml` lists the system
   libraries the packages require (by package name for .deb, by library name for .rpm, so that the .rpm works on
   Fedora and openSUSE alike).
-- The user installs with `sudo apt install ./chrono-mail_<version>_amd64.deb` or `sudo dnf install ./chrono-mail_<version>_x86_64.rpm`
+- The user installs with `sudo apt install ./chrono-mail-<version>-amd64.deb` or `sudo dnf install ./chrono-mail-<version>-x86_64.rpm`
   (openSUSE: `sudo zypper install ./…rpm`).
 
 **Test before uploading** (the start must keep running; exit 124 from `timeout` means it was still running):
 
 ```bash
-podman run --rm -v "$PWD/dist:/dist:ro,z" docker.io/library/ubuntu:22.04 bash -c 'export DEBIAN_FRONTEND=noninteractive; apt-get update -qq; apt-get install -y -qq /dist/chrono-mail_*_amd64.deb >/dev/null; useradd -m t; su t -c "cd; QT_QPA_PLATFORM=offscreen timeout 8 chrono-mail; echo exit \$?"'
+podman run --rm -v "$PWD/dist:/dist:ro,z" docker.io/library/ubuntu:22.04 bash -c 'export DEBIAN_FRONTEND=noninteractive; apt-get update -qq; apt-get install -y -qq /dist/chrono-mail-*-amd64.deb >/dev/null; useradd -m t; su t -c "cd; QT_QPA_PLATFORM=offscreen timeout 8 chrono-mail; echo exit \$?"'
 ```
 
-and the same with `registry.fedoraproject.org/fedora:43`, `dnf install -y /dist/chrono-mail_*_x86_64.rpm util-linux shadow-utils`.
+and the same with `registry.fedoraproject.org/fedora:43`, `dnf install -y /dist/chrono-mail-*-x86_64.rpm util-linux shadow-utils`.
 
 ## 4. Windows (the Windows computer)
 
@@ -116,7 +116,7 @@ git checkout <version>                                          # the same tag t
 powershell -ExecutionPolicy Bypass -File packaging\build_windows.ps1
 ```
 
-The result is `dist\chrono-mail_<version>_x64_setup.exe` (named `_setup.exe` before 4.2.435). The setup installs in `C:\Program Files\Chrono Mail` (or, if the
+The result is `dist\chrono-mail-<version>-x64-setup.exe` (named `chrono-mail_<version>_x64_setup.exe` before 5.0.670, `_setup.exe` before 4.2.435). The setup installs in `C:\Program Files\Chrono Mail` (or, if the
 person chooses, for themselves only), makes a Start menu entry (and a desktop icon if ticked) and registers an
 uninstaller under Settings > Apps. Its `AppId` in `packaging/chrono-mail.iss` must never change: Windows recognises
 updates by it.
@@ -155,24 +155,21 @@ On the Windows machine (ideally also on a clean Windows without Python, for exam
 
 ## 5. Attaching the installers to the GitHub release
 
-Only after the owner says so, and only for a version that was pushed with its tag. **The owner's rule:** in-between
-versions are only pushed (no installers); a full release (the three installers attached to the release page) is made
-for milestone versions only, and only after the owner has tested that pushed version (on Windows from the code, or with
-a locally built setup.exe). Never automatic.
+Only at the owner's word (the delivery level Release). `./release.sh` makes the release from the version's tag when it
+does not exist yet and attaches the `.deb` and `.rpm`; the Windows computer's `release.bat` attaches the setup. Then
+Chrono Mail's own `packaging/extend/after-release.sh` adds a copy of each of the three files under its old name
+(`chrono-mail_<version>_amd64.deb`, `_x86_64.rpm`, `_x64_setup.exe`): copies installed from 4.8.669 or older look only
+for those names (the owner, 2026-12-06: the next release carries both names, D-375). Files with the same name are
+replaced. When the setup reached the release later (the Windows computer's `release.bat` failed, or the setup was added by
+hand), run `packaging/extend/after-release.sh` once more: it says which files had no copy, and adds what is there now.
 
-- Linux: `packaging/upload_release.sh` attaches `dist/chrono-mail_<version>_*` to the release of that version (it makes
-  the release page from the tag when it does not exist yet). Files with the same name are replaced.
-- Windows: `gh release upload <version> dist\chrono-mail_<version>_x64_setup.exe --repo rob-vandenberg/chrono-mail --clobber`
-  (the Linux machine usually makes the release page first; if it does not exist yet, `gh release create <version>
-  --verify-tag --repo rob-vandenberg/chrono-mail` makes it).
-
-Check afterwards on https://github.com/rob-vandenberg/chrono-mail/releases that the three files are there.
+Check afterwards on https://github.com/rob-vandenberg/chrono-mail/releases that the files are there.
 
 ## 6. Updates from inside the program (D-293, since 4.2.419)
 
 An installed Chrono Mail looks for the newest release whose installer fits it: the setup.exe on Windows, the `.deb` or the
 `.rpm` on Linux, whichever it was installed from (dpkg's list of `chrono-mail`, else `rpm -q chrono-mail`). So the file names
-of section 1 must never change, and a release counts for a computer only once its installer is attached. GitHub's own
+of section 1 must never change again (5.0.670 and later also find a file under its old name with underscores, D-375), and a release counts for a computer only once its installer is attached. GitHub's own
 fingerprint of each file (the `digest` of the release asset) is checked after the download.
 
 1. Linux: the program hands the downloaded package to PackageKit (the system's software installer, the one the software

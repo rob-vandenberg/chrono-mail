@@ -28,9 +28,10 @@ from tests.enginefactory import make_engine
 from tests.fakegithub import FakeGitHub
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_engine_updates.py 4.2.435"
+__version__ = "test_engine_updates.py 5.0.670"
 
 # --- Version history ----------------------------------------------------
+# v5.0.670: the installers' new names with hyphens are offered, downloaded and installed; with both names in a release the new one is taken (D-375)
 # v4.2.435: the Windows setup is named chrono-mail_<version>_x64_setup.exe; the old name is neither offered nor installed
 # v4.2.427: the stand-in's release pages are on github.com; the list reader takes what lets a download stop while it reads
 # v4.2.419: Initial: update.check, update.skip, update.download and update.install against a stand-in for GitHub (D-293)
@@ -288,3 +289,45 @@ def test_windows_looks_for_the_x64_setup_only(monkeypatch: pytest.MonkeyPatch, t
     (tmp_path / "chrono-mail_4.2.419_setup.exe").write_bytes(b"x")
     with pytest.raises(UsageError):
         REGISTRY.ask(engine, UPDATE_INSTALL, InstallParameters(str(tmp_path / "chrono-mail_4.2.419_setup.exe")))
+
+
+def test_a_release_with_the_new_names_is_offered_downloaded_and_installed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, github: FakeGitHub) -> None:
+    """D-375: since 5.0.670 the packages are chrono-mail-<version>-amd64.deb and -x86_64.rpm."""
+    engine = installed(monkeypatch, tmp_path, github)
+    github.publish("5.0.670", {"chrono-mail-5.0.670-amd64.deb": b"the package", "chrono-mail-5.0.670-x86_64.rpm": b"rpm"})
+    installs: list[Path] = []
+    monkeypatch.setattr(commands_updates, "_install_package", installs.append)
+    found = check(engine)
+    assert (found.outcome, found.version, found.file_name) == ("available", "5.0.670", "chrono-mail-5.0.670-amd64.deb")
+    path = REGISTRY.ask(engine, UPDATE_DOWNLOAD, DownloadParameters("5.0.670", str(tmp_path / "Downloads"))).path
+    assert Path(path).name == "chrono-mail-5.0.670-amd64.deb" and Path(path).read_bytes() == b"the package"
+    assert REGISTRY.ask(engine, UPDATE_INSTALL, InstallParameters(path)).restart is True
+    assert installs == [Path(path)]
+
+
+def test_a_release_with_both_names_offers_the_new_one(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, github: FakeGitHub) -> None:
+    """D-375: the next release carries each installer under the new and the old name; this copy takes the new one."""
+    engine = installed(monkeypatch, tmp_path, github, kind="rpm")
+    github.publish("5.0.670", {"chrono-mail-5.0.670-x86_64.rpm": b"new name", "chrono-mail_5.0.670_x86_64.rpm": b"old name"})
+    found = check(engine)
+    assert (found.outcome, found.version, found.file_name, found.size) == ("available", "5.0.670", "chrono-mail-5.0.670-x86_64.rpm", 8)
+
+
+def test_windows_finds_the_setup_under_its_new_name(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, github: FakeGitHub) -> None:
+    """D-375: since 5.0.670 the setup is chrono-mail-<version>-x64-setup.exe."""
+    engine = installed(monkeypatch, tmp_path, github, kind="windows")
+    github.publish("5.0.670", {"chrono-mail-5.0.670-x64-setup.exe": b"setup"})
+    started: list[Path] = []
+    monkeypatch.setattr(commands_updates, "_start_setup", started.append)
+    assert check(engine).file_name == "chrono-mail-5.0.670-x64-setup.exe"
+    path = REGISTRY.ask(engine, UPDATE_DOWNLOAD, DownloadParameters("5.0.670", str(tmp_path))).path
+    assert REGISTRY.ask(engine, UPDATE_INSTALL, InstallParameters(path)).restart is False
+    assert started == [Path(path)]
+
+
+def test_a_name_that_mixes_the_new_and_the_old_way_is_never_installed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, github: FakeGitHub) -> None:
+    engine = installed(monkeypatch, tmp_path, github)
+    for name in ("chrono-mail-5.0.670_amd64.deb", "chrono-mail_5.0.670-amd64.deb", "chrono-mail-latest-amd64.deb", "chrono-mail-5.0.670-x86_64.rpm"):
+        (tmp_path / name).write_bytes(b"x")
+        with pytest.raises(UsageError):
+            REGISTRY.ask(engine, UPDATE_INSTALL, InstallParameters(str(tmp_path / name)))

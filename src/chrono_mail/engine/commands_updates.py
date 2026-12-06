@@ -22,9 +22,11 @@ from chrono_mail.protocols.releases import Release, ReleaseFile, download, fetch
 from chrono_mail.store.atomic import replace_file_atomically
 
 # --- Version ------------------------------------------------------------
-__version__ = "commands_updates.py 4.2.435"
+__version__ = "commands_updates.py 5.0.670"
 
 # --- Version history ----------------------------------------------------
+# v5.0.670: an installer is found under its new name (chrono-mail-<version>-amd64.deb, -x86_64.rpm, -x64-setup.exe) and under its old
+#           name with underscores (D-375)
 # v4.2.435: the Windows setup is named chrono-mail_<version>_x64_setup.exe
 # v4.2.427: Cancel and quitting stop a download at once (its connection is shut, never a wait for a slow server), also while it reads the
 #           list of releases: interrupt_downloads; each download writes its own half file
@@ -34,7 +36,13 @@ __version__ = "commands_updates.py 4.2.435"
 # Each installed copy is updated by the installer it came from: the Windows setup, or the Linux .deb or .rpm. A check reads GitHub's list
 # of releases and offers the newest version above this one that carries that installer. It never connects by itself: the window asks for it
 # with a Refresh that went online, at most once a day, or when the person clicks Check for updates (D-293).
-FILE_ENDINGS: dict[str, str] = {"windows": "_x64_setup.exe", "deb": "_amd64.deb", "rpm": "_x86_64.rpm"}
+# The installer of each kind by its name, as (before the version, after it): the new name first, then the old one with underscores, which
+# releases carried up to 4.8.669 (D-375).
+FILE_NAMES: dict[str, tuple[tuple[str, str], ...]] = {
+    "windows": (("chrono-mail-", "-x64-setup.exe"), ("chrono-mail_", "_x64_setup.exe")),
+    "deb": (("chrono-mail-", "-amd64.deb"), ("chrono-mail_", "_amd64.deb")),
+    "rpm": (("chrono-mail-", "-x86_64.rpm"), ("chrono-mail_", "_x86_64.rpm")),
+}
 PROGRESS_WHAT: str = "Downloading the update"
 NOT_FROM_AN_INSTALLER: str = "This copy is running from the project folder. It cannot be updated via the installer."
 NOT_FROM_A_PACKAGE: str = "This copy was not installed with an installer. It cannot be updated via the installer."
@@ -114,8 +122,21 @@ def _user_agent() -> str:
 
 
 def _installer(release: Release, kind: str) -> ReleaseFile | None:
-    wanted = f"chrono-mail_{release.tag}{FILE_ENDINGS[kind]}"
-    return next((item for item in release.files if item.name == wanted), None)
+    """The release's installer of this kind: under its new name, else under its old one."""
+    for before, after in FILE_NAMES[kind]:
+        wanted = f"{before}{release.tag}{after}"
+        found = next((item for item in release.files if item.name == wanted), None)
+        if found is not None:
+            return found
+    return None
+
+
+def _installer_version(name: str, kind: str) -> tuple[int, ...] | None:
+    """The version in the name of an installer of this kind, new or old name; None for any other name."""
+    for before, after in FILE_NAMES[kind]:
+        if name.startswith(before) and name.endswith(after):
+            return parse_version(name.removeprefix(before).removesuffix(after))
+    return None
 
 
 def _newest(releases: tuple[Release, ...], kind: str, running: tuple[int, ...]) -> tuple[Release, ReleaseFile] | None:
@@ -363,8 +384,8 @@ def update_install(engine: Engine, parameters: InstallParameters) -> UpdateInsta
     if not kind:
         raise UsageError(_not_installed_reason())
     path = Path(parameters.path)
-    version = parse_version(path.name.removeprefix("chrono-mail_").removesuffix(FILE_ENDINGS[kind]))
-    if not path.name.startswith("chrono-mail_") or not path.name.endswith(FILE_ENDINGS[kind]) or version is None:
+    version = _installer_version(path.name, kind)
+    if version is None:
         raise UsageError("This is not an update of Chrono Mail for this computer")
     expected = engine.verified_updates.get(str(path)) or _release_file(engine, kind, version).sha256
     try:

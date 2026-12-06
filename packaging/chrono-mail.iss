@@ -1,6 +1,7 @@
 ; --- Version ------------------------------------------------------------
-; chrono-mail.iss 4.4.507
+; chrono-mail.iss 5.0.670
 ; --- Version history ----------------------------------------------------
+; v5.0.670: the setup is named chrono-mail-<version>-x64-setup.exe
 ; v4.4.507: Chrono Mail is offered under Open with for .ics files, never made their default (D-310 step 4)
 ; v4.2.435: the setup is named chrono-mail_<version>_x64_setup.exe
 ; v4.2.419: an update from Chrono Mail runs this setup silently; it starts Chrono Mail again when done, as the person (D-293)
@@ -29,7 +30,7 @@ DefaultDirName={autopf}\Chrono Mail
 DefaultGroupName=Chrono Mail
 DisableProgramGroupPage=yes
 LicenseFile=..\LICENSE
-OutputBaseFilename=chrono-mail_{#Version}_x64_setup
+OutputBaseFilename=chrono-mail-{#Version}-x64-setup
 SetupIconFile=..\src\chrono_mail\ui\resources\chrono-mail.ico
 UninstallDisplayIcon={app}\chrono-mail.exe
 UninstallDisplayName=Chrono Mail

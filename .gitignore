@@ -54,3 +54,12 @@ STRUCTURE-REVIEW.md
 OWNER-RULES.md
 TODO.md
 HANDOVER.md
+
+# the delivery scripts (copies of the generic ones in the language folder), the assistant's files, the old rules copy (private)
+commit.sh
+push.sh
+build.sh
+release.sh
+CLAUDE.md
+.claude/
+PY-DEVELOPMENT-RULES.md
