@@ -10,9 +10,10 @@ the project documents win; tell the owner about the difference.*
 Vandenberg. The repository is `https://github.com/rob-vandenberg/chrono-mail` (branch `main`).
 
 - **Development happens on the Kubuntu machine.** A Claude Code session there writes the code, runs the tests and pushes.
-- **You, on the Windows computer, do the Windows part:** you pull the pushed code from GitHub, run and test Chrono Mail on
-  Windows, build the Windows installer `chrono-mail_<version>_x64_setup.exe`, test it, and (only when the owner says so)
-  attach it to the GitHub release of that version.
+- **You, on the Windows computer, do the Windows part:** the Kubuntu machine sends every pushed version here itself
+  (its `push.sh`, over ssh, since 5.0.671); you run and test Chrono Mail on Windows. The Windows installer
+  `chrono-mail-<version>-x64-setup.exe` is built here by `build.bat` and attached to the GitHub release by `release.bat`,
+  both started from the Kubuntu machine (section 7).
 - **You may have to write code** (for example a fix that only shows up on Windows, or the Windows build recipe). The
   same rules apply to you as to the Kubuntu session: see section 2. Coordinate with the owner, so that the two machines
   never change the same files at the same time (section 8).
@@ -70,9 +71,8 @@ Before every push, update `STATUS.md`. Never repeat or commit a password.
 name anywhere in the repository or the software; the owner names it in chat, the documents say "the reference client".
 Never add features the reference client does not have (when unsure, ask).
 
-**Release policy for installers** (the owner's rule, 2026-10-15): in-between versions are only pushed, without
-installers. A full release (the .deb, the .rpm and your setup.exe attached to the GitHub release page) is made only for
-milestone versions, and only after the owner has tested that pushed version. Never automatic; never upload unasked.
+**Delivery** (the owner, 2026-12-06): how far a finished version goes is the delivery level the Kubuntu machine keeps
+(Commit, Push, Build or Release). At Build the setup is built here; at Release it is also attached to the release.
 
 ## 3. Getting started on the Windows computer
 
@@ -87,17 +87,12 @@ milestone versions, and only after the owner has tested that pushed version. Nev
 
 ### 3.2 The code
 
-```powershell
-git clone https://github.com/rob-vandenberg/chrono-mail.git
-cd chrono-mail
-```
-
-Later, to get what the Kubuntu machine pushed: `git pull` (or `git fetch --tags` and `git checkout <version>` for one
-exact version). Never build an installer from code that is not a pushed version.
-
-**A new repository since 2.0.283** (D-230): the old repository on GitHub was deleted and made again with the same name and settings, without personal details and without the old history. Before the first pull of 2.0.283 or later, move `C:\Python\chrono-mail` aside (for example to `C:\Python\chrono-mail-old`), clone it again as above, and copy your `tests` folder back into it. No file with a personal detail (an account address, a server name, a computer name, a password) may stay in the project folder, not even a git-ignored one: clean your `tests` the same way as on the Linux computer (the neutral words of D-230), and keep the live-test logins in `C:\Users\<you>\.claude\chrono-mail\live-tests\` (see below).
-
-**The tests are in git again since 2.0.296** (D-233; from 1.1.176 to 2.0.295 they were git-ignored, D-161). Before the first pull of 2.0.296: move `C:\Python\chrono-mail\tests` aside (for example to `C:\Python\tests-windows`), because git will not write over a folder it does not track; the pull then brings the tests. Your own Windows-only test changes stay in that copy until the owner plans a synchronisation back; never push test changes from here unasked.
+`C:\Python\chrono-mail` is the Windows twin of the project folder on the Kubuntu machine: its `push.sh` sends every
+pushed version here over ssh, with `build.bat` and `release.bat`, and leaves the note `.received` of the commit it sent.
+It empties each folder it sends (`src`, `tests`, `packaging`, `art` and the others) before unpacking, so a file kept only
+here inside those folders is lost at the next push; `.venv-win`, `build`, `dist` and `windows-tools` are never touched.
+Nothing is pulled from GitHub and nothing is committed or pushed from here any more; the `.git` folder of the old clone
+and `gitpull.bat` are no longer used.
 
 ### 3.3 A development environment (to run Chrono Mail from the code and to run the tests)
 
@@ -172,17 +167,15 @@ $env:QT_QPA_PLATFORM = "offscreen"                 # for the UI tests
 
 ## 7. Building, testing and releasing the Windows installer
 
-Everything is in **`packaging/PACKAGING.md`, section 4** (and sections 2 and 5). In short:
-
-```powershell
-git checkout <version>        # the pushed version to build
-powershell -ExecutionPolicy Bypass -File packaging\build_windows.ps1
-```
+Everything is in **`packaging/PACKAGING.md`, section 4** (and sections 2 and 5). In short: the Kubuntu machine's
+`build.sh` starts `build.bat` here over ssh, which closes a running Chrono Mail and runs
+`packaging\build_windows.ps1`; its log is `build.log`. `release.sh` starts `release.bat`, which builds the setup when it
+is missing and uploads it to the release (`gh`, logged in). By hand: double-click `build.bat`.
 
 - `packaging\build_windows.ps1` makes a virtual environment in `build\windows`, installs Chrono Mail and **Nuitka 4.2.2**
   (pinned: 4.3 crashes PySide6 programs at startup, Nuitka issue 4081), compiles the program into
   `build\windows\chrono-mail.dist`, and runs Inno Setup with `packaging\chrono-mail.iss` to make
-  `dist\chrono-mail_<version>_x64_setup.exe`. `build\` and `dist\` are git-ignored.
+  `dist\chrono-mail-<version>-x64-setup.exe`. `build\` and `dist\` are git-ignored.
 - `packaging\chrono_mail_main.py` is the start of the packaged program: it points Qt to the HTML viewer's helper
   `QtWebEngineProcess.exe` next to the program. Keep it; without it the viewer cannot start, or borrows a helper of a
   Qt installed elsewhere.
@@ -190,23 +183,13 @@ powershell -ExecutionPolicy Bypass -File packaging\build_windows.ps1
   Report each one with the exact error, propose the fix, and change them only after "Proceed".
 - **Test** as PACKAGING.md section 4.4 says (Start menu entry, start, the HTML viewer uses its own helper, an HTML
   message, uninstall), ideally also on a clean Windows without Python (for example Windows Sandbox).
-- **Attach** to the release page only when the owner says so (milestone versions, after testing):
-  `gh release upload <version> dist\chrono-mail_<version>_x64_setup.exe --repo rob-vandenberg/chrono-mail --clobber`.
-  The release page of 0.5.127 already exists with the .deb and the .rpm:
-  `https://github.com/rob-vandenberg/chrono-mail/releases/tag/0.5.127`.
+- **Attach:** `release.bat` does it at the delivery level Release.
 
 ## 8. Working together with the Kubuntu machine
 
-- The Kubuntu machine is the main place of development. Before you change anything, `git pull`, so you work on the
-  latest pushed version.
-- When a change is needed on Windows (a Windows-only fault, the build recipe), make it like any change here: changelist,
-  "Proceed", version bump, tests, `STATUS.md`, `DEVLOG.md`, `DECISIONS.md` when a design choice is made. Then push only
-  when the owner says "push". The owner has a `release` tool that commits, tags and pushes on the Kubuntu machine;
-  [Speculation] it may exist on Windows too (PY-DEVELOPMENT-RULES.md Rule 5 mentions a Windows batch script). Ask the owner
-  how to push from the Windows computer before the first push. Never push while the Kubuntu machine has unpushed work on the same
-  files: ask the owner.
-- After a push from one machine, the other must `git pull` before it changes anything.
-- A version number is used once: if both machines would bump the version at the same time, the owner decides the order.
+- The Kubuntu machine is the only place of development, commits and pushes. What it pushes arrives here by itself.
+- When a change is needed on Windows (a Windows-only fault, the build recipe), tell the owner the exact error and the
+  proposed fix; the change is made on the Kubuntu machine and arrives here with the next push.
 
 ## 9. Open points for Windows (now)
 

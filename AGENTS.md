@@ -19,9 +19,9 @@ Every changelist says how it keeps this rule. Nothing counts as obvious: what th
 
 | File | Purpose | When to read |
 |---|---|---|
-| `CLAUDE.md` | Loads the owner's rules and this file at every start: `~/.claude/owner-rules/PY-RULES.md` (PY-nn), `OWNER-RULES.md` and `AGENTS.md`; the general rules (G-nn) come from `~/.claude/CLAUDE.md` | Loaded by itself |
+| `CLAUDE.md` | Loads `PROJECT-RULES.md` and this file at every start; the generic rules (G-nn) and the Python rules (L-nn) come from the language folder's `CLAUDE.md`; private, not in git | Loaded by itself |
 | `AGENTS.md` | Project-specific technical rules (this file) | Loaded by itself |
-| `OWNER-RULES.md` | Every rule the owner set for this project, numbered (OR-nn); only the owner changes it; private: on this computer only, not in git | Loaded by itself |
+| `PROJECT-RULES.md` | Every rule the owner set for this project, numbered (OR-nn); only the owner changes it; private: on this computer only, not in git | Loaded by itself |
 | `STATUS.md` | Where we are now, the next task, open questions | Every session, first |
 | `HANDOVER.md` | The handover between chats (D-357): the last chat's versions, the next work in order, the open problems, what to watch out for; one page, replaced at the end of each chat; private, git-ignored | Every session, right after STATUS.md; start at its Next work |
 | `TODO.md` | The short-term to-do list: what the owner still has to test and the requests not finished yet; private, git-ignored | Every session, after STATUS.md |
@@ -45,7 +45,7 @@ Every changelist says how it keeps this rule. Nothing counts as obvious: what th
 | Project name, user-facing text (UI, window titles, About, docs prose) | **Chrono Mail** (two words, each capitalized) |
 | Project identifier, repository name, release file names | `chrono-mail` |
 | Where hyphens are not allowed (Python package, module names) | `chrono_mail` |
-| Release and delivery file names (PY-1) | `chrono-mail_x.y.z.ext` |
+| Release and delivery file names (D-375) | `chrono-mail-x.y.z-<kind>.ext` (`-amd64.deb`, `-x86_64.rpm`, `-x64-setup.exe`) |
 
 ## 3. Technology (fixed, see DECISIONS.md)
 
@@ -90,7 +90,7 @@ A module may only import from lower layers (ARCHITECTURE.md §3). Nothing outsid
 ### 4.5 Tests are the gate
 
 1. Every change comes with tests.
-2. A task is only done when: the tests related to the change pass (never the full suite, the owner's rule), the type check of §3 passes, the layer check passes, fresh reviewers found nothing real (the owner's rule G-9: at most 2 Sonnet reviewers per round; first whether it works as required, then only real-life faults, never unlikely edge cases).
+2. A task is only done when: the tests related to the change pass (never the full suite, the owner's rule), the type check of §3 passes, the layer check passes, fresh reviewers found nothing real (the owner's rule G-9: 2 Sonnet reviewers per round; first whether it works as required, then only real-life faults, never unlikely edge cases).
 3. Protocol code is tested against a real mail server (SMTP, POP3, later IMAP, including their TLS variants), not only against mocks. No mail server is installed on the development machine: the tests use the Dovecot/Exim servers on the user's DirectAdmin hosts through opt-in `live` tests (`pytest -m live`, D-020). The default run (`pytest`) stays offline and excludes them.
 4. Performance target: the app stays responsive with **500,000 messages**. Heavy operations are measured against a generated test mailbox of that size.
 5. **A test is unambiguous** (the owner, R-45, D-223). Its result never depends on what ran before it, nor on timing; a test that can do that is a gamble, not a test. So:
@@ -111,18 +111,18 @@ A module may only import from lower layers (ARCHITECTURE.md §3). Nothing outsid
 
 ## 5. Code conventions
 
-1. Versions, the project version in `pyproject.toml` and the version block of every file: PY-1 to PY-3.
-2. A change of only documents keeps the version and is pushed with `./gitpush.sh` without a message (OR-31).
+1. Versions, the project version in `pyproject.toml` and the version block of every file: L-3 and L-4, G-40.
+2. A change of only documents keeps the version and is committed with `./commit.sh` without a message (OR-31).
 3. Small modules with a single clear responsibility. A module that grows beyond roughly 500 lines is a signal to split it (a guideline, not a hard limit).
 4. Standard library first (`email`, `poplib`, `smtplib`, `ssl`, `sqlite3`), well-maintained packages second, own code last.
 5. Names are descriptive and spelled out in full.
 
 ## 6. Workflow with AI agents
 
-The owner's rules apply in full: the general rules (G-nn), the Python rules (PY-nn) and `OWNER-RULES.md` (OR-nn), all loaded by themselves. How they map onto work in this project:
+The owner's rules apply in full: the generic rules (G-nn), the Python rules (L-nn) and `PROJECT-RULES.md` (OR-nn), all loaded by themselves. How they map onto work in this project:
 
 1. **Within an approved changelist** (G-4), the agent may run tests and fix its own test failures, as long as the fixes stay inside the approved scope. Anything outside the scope needs a new changelist.
-2. **Delivery.** Files are edited in place in the repository. When a job is done and reviewed, the agent pushes it itself and names the pushed version (OR-31). A push GitHub refused half-way is finished with `./gitpush.sh` without a message.
+2. **Delivery.** Files are edited in place in the repository. When a job is done and reviewed, the agent commits it with `./commit.sh` and delivers it as far as the delivery level in `HANDOVER.md` goes (`./push.sh`, `./build.sh`, `./release.sh`, OR-31, G-18), and names the version. A push that failed half-way is finished by running `./push.sh` again.
 3. **Checks.** Run Pyrefly also with `--python-platform win32`. Prove that a new test fails on the previous version of the code.
 4. **Cautions.** Never use `pkill -f`. Never repeat or commit a password.
 5. **Scripts meant for later** go in the project's `scratchpad/` folder (private, never in git), not in the chat's temporary folder, which is emptied.

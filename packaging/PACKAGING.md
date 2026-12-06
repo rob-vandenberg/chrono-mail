@@ -156,12 +156,10 @@ On the Windows machine (ideally also on a clean Windows without Python, for exam
 ## 5. Attaching the installers to the GitHub release
 
 Only at the owner's word (the delivery level Release). `./release.sh` makes the release from the version's tag when it
-does not exist yet and attaches the `.deb` and `.rpm`; the Windows computer's `release.bat` attaches the setup. Then
-Chrono Mail's own `packaging/extend/after-release.sh` adds a copy of each of the three files under its old name
-(`chrono-mail_<version>_amd64.deb`, `_x86_64.rpm`, `_x64_setup.exe`): copies installed from 4.8.669 or older look only
-for those names (the owner, 2026-12-06: the next release carries both names, D-375). Files with the same name are
-replaced. When the setup reached the release later (the Windows computer's `release.bat` failed, or the setup was added by
-hand), run `packaging/extend/after-release.sh` once more: it says which files had no copy, and adds what is there now.
+does not exist yet and attaches the `.deb` and `.rpm`; the Windows computer's `release.bat` attaches the setup. Release
+5.0.671 also carries each of the three files under its old name (`chrono-mail_<version>_amd64.deb`, `_x86_64.rpm`,
+`_x64_setup.exe`), for copies installed from 4.8.669 or older, which look only for those names (the owner, 2026-12-06:
+that one release carries both names, D-375).
 
 Check afterwards on https://github.com/rob-vandenberg/chrono-mail/releases that the files are there.
 
