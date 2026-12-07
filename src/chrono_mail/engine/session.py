@@ -36,9 +36,10 @@ from chrono_mail.store import Store
 from chrono_mail.sync import RebuildReport, rebuild_index
 
 # --- Version ------------------------------------------------------------
-__version__ = "session.py 4.8.665"
+__version__ = "session.py 5.1.674"
 
 # --- Version history ----------------------------------------------------
+# v5.1.674: the comments name the owner's rule or a script, no longer a private document
 # v4.8.665: tls_context: the certificates refused for good are never connected to (the owner, Q155, D-299)
 # v4.7.656: pim_undo: what Undo and Redo can do in Calendar, Tasks and Contacts, one list per section (B-18 step 3, D-368)
 # v4.4.608: contact_names: the names of contacts found for an address, kept until a contact or an address book changes (D-346)
@@ -383,7 +384,7 @@ class Engine:
 
     An Engine can run commands from several threads at once (a UI does): it keeps no per-command
     state except the key cache, which is locked. Every command receives it, and everything a
-    command does goes through it, so a test (or an agent) can run the whole application
+    command does goes through it, so a test (or a script) can run the whole application
     without a screen, with in-memory key and password stores.
     """
 

@@ -4,9 +4,10 @@ from typing import Protocol
 from chrono_mail.core import SERVICE_NAME, ConfigurationError, CredentialBackend, CredentialEntries, CredentialFailure
 
 # --- Version ------------------------------------------------------------
-__version__ = "passwords.py 4.8.669"
+__version__ = "passwords.py 5.1.674"
 
 # --- Version history ----------------------------------------------------
+# v5.1.674: the comments name the owner's rule (OR-2, OR-3, OR-6), no longer a private document
 # v4.8.669: KeyringPasswordStore: each password is read from the wallet once per run and kept in memory, never on disk; saving and removing
 #           change it at once (the owner, Q170, D-374)
 # v4.6.646: ServerRole.GOOGLE_SECRET: the client secret of the Google project a Google account signs in through (B-34, D-364)
@@ -26,7 +27,7 @@ class ServerRole(Enum):
 
 
 class PasswordStore(Protocol):
-    """Where server passwords are kept. Never a plain-text file (AGENTS.md section 4.6)."""
+    """Where server passwords are kept. Never a plain-text file (OR-6)."""
 
     def get(self, account_id: str, role: ServerRole) -> str | None: ...
 

@@ -11,9 +11,10 @@ from chrono_mail.pst.model import PstContact, PstError, PstEvent, PstFailure, Ps
 from chrono_mail.pst.reading import CONTACTS_PARTIAL, Progress, read_items, read_store
 
 # --- Version ------------------------------------------------------------
-__version__ = "isolated.py 4.2.385"
+__version__ = "isolated.py 5.1.674"
 
 # --- Version history ----------------------------------------------------
+# v5.1.674: the comments name the owner's rule (OR-2, OR-3, OR-6), no longer a private document
 # v4.2.385: Initial version: the data file read in a child process, so a crash of the reading library costs one item, never the program
 
 ITEM_SECONDS: float = 1800.0  # the longest one item may take, signs of life or not
@@ -50,7 +51,7 @@ class _ChildGone(Exception):
 
 
 def _quiet() -> None:
-    """A child never writes to the terminal or a log: an uncaught error there could carry what a message holds (AGENTS.md 4.6.5)."""
+    """A child never writes to the terminal or a log: an uncaught error there could carry what a message holds (OR-6)."""
     try:
         null = os.open(os.devnull, os.O_WRONLY)
         os.dup2(null, 2)

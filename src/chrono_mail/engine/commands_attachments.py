@@ -12,16 +12,17 @@ from chrono_mail.engine.session import Engine
 from chrono_mail.mime import parse_message
 
 # --- Version ------------------------------------------------------------
-__version__ = "commands_attachments.py 2.4.331"
+__version__ = "commands_attachments.py 5.1.674"
 
 # --- Version history ----------------------------------------------------
+# v5.1.674: the comments name the owner's rule (OR-2, OR-3, OR-6), no longer a private document
 # v2.4.331: the Windows types that install or run (.msix, .appx, .appinstaller, .application, .url, .chm, .msc, .scf, .ws, .wsc, .xll,
 #           .vhd, .vhdx, .cab) are asked about first (W10)
 # v2.1.311: every command says what it is doing (doing=): the busy bar names what runs
 # v2.0.302: Initial message.attachment.open (a private copy to open in another program; whether it is a program) and
 #           message.attachment.clean-opened (D-236)
 
-# Files that run when they are opened: the person is asked first (AGENTS.md 4.6, D-236)
+# Files that run when they are opened: the person is asked first (OR-6, D-236)
 PROGRAM_EXTENSIONS: frozenset[str] = frozenset({
     ".exe", ".com", ".bat", ".cmd", ".msi", ".msp", ".scr", ".pif", ".cpl", ".hta", ".lnk", ".reg", ".ps1", ".psm1", ".vbs", ".vbe", ".js",
     ".jse", ".wsf", ".wsh", ".jar", ".sh", ".bash", ".run", ".bin", ".desktop", ".appimage", ".deb", ".rpm", ".py", ".pyw", ".pl", ".command",

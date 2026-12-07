@@ -33,9 +33,10 @@ from chrono_mail.protocols.google import CalendarUnknown, EventGone, GoogleRefus
 from chrono_mail.store.atomic import replace_file_atomically
 
 # --- Version ------------------------------------------------------------
-__version__ = "google_colours.py 4.4.613"
+__version__ = "google_colours.py 5.1.674"
 
 # --- Version history ----------------------------------------------------
+# v5.1.674: the comments name the owner's rule (OR-2, OR-3, OR-6), no longer a private document
 # v4.4.613: a passing failure of the colours (Google could not be reached, busy) is said by nothing; only at the third synchronisation in a row,
 #           once, calmly (D-348)
 # v4.4.608: a calendar named only by an address is shown by a name (shown_collection_name, D-346)
@@ -310,7 +311,7 @@ def _tag_keys(store: PimStore, collection: str, items: tuple[str, ...] = ()) -> 
             continue
         try:
             text = store.get(collection, item.item_id)
-        except Exception:  # noqa: BLE001 - a damaged item is one item left out (AGENTS.md 4.2), never a stalled synchronisation
+        except Exception:  # noqa: BLE001 - a damaged item is one item left out (OR-3), never a stalled synchronisation
             continue
         for series in parse_events(text):
             keys[event_key(series.master.uid, series.master.recurrence_id)] = series.master.categories[0] if series.master.categories else ""  # an item of only changed dates: the first one

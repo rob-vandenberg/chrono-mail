@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "chrono-mail"
-version = "5.0.672"
+version = "5.1.674"
 description = "An open-source desktop email client for Linux, with the functions of a full mail program."
 readme = "README.md"
 requires-python = ">=3.14"
@@ -51,6 +51,7 @@ chrono_mail = ["py.typed", "ui/forms/*.ui", "ui/resources/*.svg", "ui/resources/
 preset = "strict"
 project-includes = ["src", "tests", "tools"]
 project-excludes = ["tests/data"]
+use-ignore-files = false  # the tests stay off GitHub (git ignores them) and are still checked
 search-path = ["src", "."]
 
 [tool.pytest.ini_options]

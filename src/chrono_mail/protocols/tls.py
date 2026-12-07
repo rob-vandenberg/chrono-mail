@@ -13,9 +13,10 @@ from chrono_mail.protocols.hangup import connect
 from chrono_mail.core import CertificateError, CertificateTrouble, ConnectionSecurity, ProtocolError
 
 # --- Version ------------------------------------------------------------
-__version__ = "tls.py 4.8.665"
+__version__ = "tls.py 5.1.674"
 
 # --- Version history ----------------------------------------------------
+# v5.1.674: the comments name the owner's rule (OR-2, OR-3, OR-6), no longer a private document
 # v4.8.665: a certificate refused for good (Do not connect with Don't ask me again) is never connected to: CertificateRefused, named in
 #           failure(); with only refused ones for a server, another certificate gets the usual checks and their reason (the owner, Q155, D-299)
 # v4.6.649: a server name that could not be looked up (often no internet) is said in plain words (connection_failed, D-366)
@@ -28,7 +29,7 @@ __version__ = "tls.py 4.8.665"
 # A person may accept the certificate of a server that the usual checks refuse (a self-signed or privately issued one).
 # Accepting means remembering the SHA-256 fingerprint of exactly that certificate. From then on the connection is
 # trusted if, and only if, the server presents that certificate: a different one (an attack, or a renewed certificate)
-# is refused again until the person accepts it, unless it passes the usual checks by itself (AGENTS.md section 4.6.4). Nothing is accepted
+# is refused again until the person accepts it, unless it passes the usual checks by itself (OR-6). Nothing is accepted
 # silently; only the person's own choice of the weak security connects without any check (D-299).
 
 FINGERPRINT_LENGTH: int = 64

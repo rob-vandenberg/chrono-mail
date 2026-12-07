@@ -10,9 +10,10 @@ from chrono_mail.mime.model import Address, Attachment, OutgoingMessage
 from chrono_mail.mime.pictures import pictures_out_of
 
 # --- Version ------------------------------------------------------------
-__version__ = "builder.py 4.4.621"
+__version__ = "builder.py 5.1.674"
 
 # --- Version history ----------------------------------------------------
+# v5.1.674: the comments name the owner's rule (OR-2, OR-3, OR-6), no longer a private document
 # v4.4.621: A picture inside the HTML text goes as an inline part the HTML shows by cid: (multipart/related), unaltered (D-353)
 # v4.4.505: a calendar part is written with its method parameter (RFC 6047): an answer to an invitation keeps it (D-310)
 # v4.2.428: as_it_goes_out: the stored message as it goes to the server, without its Bcc and without the program's own X-Chrono-Mail notes; also
@@ -190,5 +191,5 @@ def build_message(outgoing: OutgoingMessage, draft: bool = False) -> bytes:
     except MessageFormatError:
         raise
     except Exception as error:
-        # Only the error type is reported: the message may contain private text (AGENTS.md section 4.6).
+        # Only the error type is reported: the message may contain private text (OR-6).
         raise MessageFormatError(f"Message cannot be built: {type(error).__name__}") from None

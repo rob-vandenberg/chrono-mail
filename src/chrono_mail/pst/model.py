@@ -6,9 +6,10 @@ from chrono_mail.core.folder import FolderRole
 from chrono_mail.core.pim import CollectionKind
 
 # --- Version ------------------------------------------------------------
-__version__ = "model.py 4.2.385"
+__version__ = "model.py 5.1.674"
 
 # --- Version history ----------------------------------------------------
+# v5.1.674: the comments name the owner's rule (OR-2, OR-3, OR-6), no longer a private document
 # v4.2.385: Initial version: what a .pst holds, as plain data the import can use without the reading library
 
 
@@ -76,7 +77,7 @@ class PstGroup:
 
 @dataclass(frozen=True, slots=True)
 class PstFailure:
-    """An item that could not be read; what says which kind and why, never its contents (AGENTS.md 4.6.5)."""
+    """An item that could not be read; what says which kind and why, never its contents (OR-6)."""
 
     folder: tuple[str, ...]
     what: str

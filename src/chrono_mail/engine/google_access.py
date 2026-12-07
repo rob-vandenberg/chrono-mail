@@ -1,24 +1,22 @@
 import threading
-from pathlib import Path
 import urllib.parse
 import time
 
 from chrono_mail.config import AccountSettings, ServerRole
-from chrono_mail.config.google import GOOGLE_CLIENT_FILE
 from chrono_mail.core import ConfigurationError
 from chrono_mail.engine.session import Engine
 from chrono_mail.protocols.google import CALDAV_START, CARDDAV_START, GoogleClient, refresh_access
 
 # --- Version ------------------------------------------------------------
-__version__ = "google_access.py 4.6.646"
+__version__ = "google_access.py 5.1.674"
 
 # --- Version history ----------------------------------------------------
+# v5.1.674: FORMER_CODES_FILE is gone with the one-time copy of its codes (D-376)
 # v4.6.646: google_client: the client ID and client secret of the account itself, entered by the person, never a file (B-34, D-364)
 # v4.4.597: google_kinds: Google Calendar keeps only calendars, Google Contacts only address books
 # v4.4.593: Initial: the access code of a Google account, renewed from its refresh token when it runs out (D-335)
 
 MARGIN_SECONDS: int = 120  # an access code this close to its end is renewed first
-FORMER_CODES_FILE: Path = GOOGLE_CLIENT_FILE  # read only by the one copy of its codes to the Google accounts (google.copy-codes, D-364)
 _LOCK = threading.Lock()
 _CODES: dict[str, tuple[str, str, float]] = {}  # account id -> (refresh token it came from, access code, when it ends); in memory only
 

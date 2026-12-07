@@ -6,13 +6,14 @@ from urllib.parse import unquote, urlsplit
 from publicsuffixlist import PublicSuffixList
 
 # --- Version ------------------------------------------------------------
-__version__ = "linkdomain.py 4.3.503"
+__version__ = "linkdomain.py 5.1.674"
 
 # --- Version history ----------------------------------------------------
+# v5.1.674: the comments name the owner's rule (OR-2, OR-3, OR-6), no longer a private document
 # v4.3.503: a mailto link is judged by every address it writes to, also those after its ?; the person's own accounts' never count (the owner, D-215)
 # v1.5.257: Initial: whether a link in a message leads to another main domain than its sender's (D-215)
 
-# Caps for text that comes from the message itself (AGENTS.md section 4.2).
+# Caps for text that comes from the message itself (OR-3).
 MAXIMUM_LINK_LENGTH: int = 8192
 MAXIMUM_HOST_LENGTH: int = 253  # the longest name DNS allows
 

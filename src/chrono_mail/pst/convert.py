@@ -8,9 +8,10 @@ from chrono_mail.pst.model import PstContact, PstEvent, PstFailure, PstGroup, Ps
 from chrono_mail.pst.properties import Message
 
 # --- Version ------------------------------------------------------------
-__version__ = "convert.py 4.2.385"
+__version__ = "convert.py 5.1.674"
 
 # --- Version history ----------------------------------------------------
+# v5.1.674: the comments name the owner's rule (OR-2, OR-3, OR-6), no longer a private document
 # v4.2.385: Initial version: one item of the data file as the import's plain data, by its message class
 
 _NAMESPACE = uuid.UUID("5d7f3c1e-8a52-4c1b-9f0e-2b6f0a4c9d31")  # this import's own: the same item gets the same id on every import
@@ -59,7 +60,7 @@ def convert(
     kind = kind_of_class(message.props.text(MESSAGE_CLASS))
     try:
         items = _convert(message, kind, folder, store_key, lookup, position)
-    except Exception as error:  # noqa: BLE001 - one bad item is a failure for that item only (AGENTS.md 4.2); the reason names the kind, never its contents
+    except Exception as error:  # noqa: BLE001 - one bad item is a failure for that item only (OR-3); the reason names the kind, never its contents
         return [PstFailure(folder, f"{_WORDS.get(kind, 'an item')} that could not be read ({type(error).__name__})")]
     if message.unread_attachments and items and not isinstance(items[0], PstFailure):
         items.append(PstFailure(folder, f"{_WORDS.get(kind, 'an item')} of which {message.unread_attachments} attachment(s) could not be read"))

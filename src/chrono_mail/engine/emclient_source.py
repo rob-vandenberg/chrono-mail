@@ -33,9 +33,10 @@ from chrono_mail.core.colours import NEW_TAG
 from chrono_mail.core.folder import roles_by_name
 
 # --- Version ------------------------------------------------------------
-__version__ = "emclient_source.py 4.5.629"
+__version__ = "emclient_source.py 5.1.674"
 
 # --- Version history ----------------------------------------------------
+# v5.1.674: the comments name the owner's rule (OR-2, OR-3, OR-6), no longer a private document
 # v4.5.629: the settings export's signatures and templates (name, HTML, which account uses each for new mail, replies or forwards, and the
 #           signature's place) and its "Sent from eM Client" tick; a template's pictures (attachments named by cid:) put inside its HTML (D-359)
 # v4.2.462: a Local Folders file of the backup that is damaged (also when packed with LZMA or Zstandard), encrypted, packed in an unknown
@@ -154,7 +155,7 @@ class SourceAccount:
 
 
 def _security(encryption: str, port: int) -> Security:
-    """Certificates are always checked (AGENTS.md 4.6), so 'if available' is STARTTLS too; a TLS port means implicit TLS."""
+    """Certificates are always checked (OR-6), so 'if available' is STARTTLS too; a TLS port means implicit TLS."""
     value = encryption.upper()
     if value in ("NONE", "NO", "OFF"):
         return "none"

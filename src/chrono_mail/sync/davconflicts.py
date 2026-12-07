@@ -13,12 +13,13 @@ from chrono_mail.pimstore import PimStore
 from chrono_mail.core.jsontext import load_json
 
 # --- Version ------------------------------------------------------------
-__version__ = "davconflicts.py 4.3.498"
+__version__ = "davconflicts.py 5.1.674"
 
 # --- Version history ----------------------------------------------------
+# v5.1.674: the comments name the owner's rule (OR-2, OR-3, OR-6), no longer a private document
 # v4.3.498: a conflict kept as two (Keep both, B-30) keeps where its Keep both is (the copy's id here and uid, whether the original is being
 #           given the server's version, and from which text) from the first try on, also when it is recorded again; a Keep both not finished is
-#           never forgotten by itself (AGENTS.md 4.1.4); whether its copy was made and told (copy_made), else it goes with another choice
+#           never forgotten by itself (OR-2); whether its copy was made and told (copy_made), else it goes with another choice
 # v4.2.496: a damaged agreed version is no agreed version (every difference the person's choice), never an error that stops the sync or the
 #           Sync conflicts list
 # v3.6.350: JSON is read with core.jsontext.load_json: nested without end it is damaged, never a crash
@@ -177,7 +178,7 @@ def record(store: PimStore, conflict: SyncConflict, carried: bool = True) -> Syn
 
 def unfinished(conflict: SyncConflict) -> bool:
     """Whether a Keep both of this conflict began and its copy or groups may not be done: never forgotten by itself, only the person's next
-    choice settles it (AGENTS.md 4.1.4)."""
+    choice settles it (OR-2)."""
     return bool(conflict.copy_uid) and conflict.copy_stage != TAKING
 
 

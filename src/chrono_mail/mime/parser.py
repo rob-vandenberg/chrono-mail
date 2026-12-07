@@ -18,9 +18,10 @@ from chrono_mail.mime.limits import (
 from chrono_mail.mime.model import Address, Attachment, ParsedMessage
 
 # --- Version ------------------------------------------------------------
-__version__ = "parser.py 4.4.615"
+__version__ = "parser.py 5.1.674"
 
 # --- Version history ----------------------------------------------------
+# v5.1.674: the comments name the owner's rule (OR-2, OR-3, OR-6), no longer a private document
 # v4.4.615: _calendar_charset without a needless str() (Pyrefly)
 # v4.4.509: the character set a calendar part states is kept (D-310)
 # v4.4.505: a calendar part keeps its method parameter (Attachment.method, RFC 6047, D-310)
@@ -80,7 +81,7 @@ def parse_message(raw: bytes) -> ParsedMessage:
         return _parse(raw, collector)
     except RecursionError:
         collector.add("nesting-too-deep")
-    except Exception as error:  # hostile input must never crash the caller (AGENTS.md section 4.2)
+    except Exception as error:  # hostile input must never crash the caller (OR-3)
         collector.add(f"parse-failed-{type(error).__name__}")
     return _parse_headers_only(raw, collector)
 

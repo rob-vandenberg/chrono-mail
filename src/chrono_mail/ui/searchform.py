@@ -5,9 +5,10 @@ from enum import StrEnum
 import itertools
 
 # --- Version ------------------------------------------------------------
-__version__ = "searchform.py 4.2.412"
+__version__ = "searchform.py 5.1.674"
 
 # --- Version history ----------------------------------------------------
+# v5.1.674: the comments name the owner's rule or a script, no longer a private document
 # v4.2.412: the parts and kinds of a line in lower case: a line reads as a sentence (the owner)
 # v4.2.411: the match choices are shown as ALL and ANY (the owner)
 # v4.2.410: Initial: what Advanced search holds as one value (SearchForm): where to search, all or any of the lines, each line (where in
@@ -47,7 +48,7 @@ FUTURE_CHOICES: tuple[tuple[str, str], ...] = (
 )
 WITH_DAYS: tuple[str, ...] = ("between", "before", "after")  # the choices that show fixed days
 
-MAXIMUM_LINES: int = 50  # what a saved search file may hold: more is cut off (hostile or damaged input, AGENTS 4.2)
+MAXIMUM_LINES: int = 50  # what a saved search file may hold: more is cut off (hostile or damaged input, OR-3)
 MAXIMUM_TEXT: int = 1000  # characters of one line's words, of a name
 MAXIMUM_WAYS: int = 256  # alternatives the lines may make (Any lines under all multiply): more would hold the window and the search
 MAXIMUM_QUERY: int = 8000  # characters of the search words: the search field holds them whole
@@ -261,7 +262,7 @@ def _number(value: object) -> int:
 
 
 def form_from(value: object) -> SearchForm:
-    """A form from what the file holds: anything unknown, missing or out of range takes its default (the file may be damaged, AGENTS 4.2)."""
+    """A form from what the file holds: anything unknown, missing or out of range takes its default (the file may be damaged, OR-3)."""
     data: Mapping[str, object] = value if isinstance(value, Mapping) else {}
     scope = data.get("scope")
     given = data.get("lines")

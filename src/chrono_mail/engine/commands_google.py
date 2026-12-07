@@ -6,9 +6,7 @@ from dataclasses import dataclass, field, replace
 from chrono_mail.config import AccountSettings, AppConfig, ServerRole, new_account_id
 from chrono_mail.core import AccountKind, ChronoMailError
 from chrono_mail.core.account import Account, ConnectionSecurity, ServerSettings
-from chrono_mail.config.google import google_client_codes
-from chrono_mail.engine import google_access
-from chrono_mail.engine.commands_accounts import NoParameters, _refuse_same_account, shown_name
+from chrono_mail.engine.commands_accounts import _refuse_same_account
 from chrono_mail.engine.google_access import forget_access, google_client, google_kinds
 from chrono_mail.engine.local import ensure_local_folders
 from chrono_mail.engine.newkey import recovery_code_not_stored
@@ -19,9 +17,10 @@ from chrono_mail.protocols.dav import DavClient
 from chrono_mail.protocols.google import CALDAV_START, CARDDAV_START, GoogleClient, SignInWaiter
 
 # --- Version ------------------------------------------------------------
-__version__ = "commands_google.py 4.6.646"
+__version__ = "commands_google.py 5.1.674"
 
 # --- Version history ----------------------------------------------------
+# v5.1.674: google.copy-codes is gone: the one copy of the former private file's codes had done its work (D-376)
 # v4.6.646: a new sign-in uses the client ID and client secret the person typed, kept by each account it adds; signing in again uses the
 #           account's own (B-34, D-364); google.copy-codes gives the Google accounts the codes of the former private file, once
 # v4.4.608: an added account gets no Shown as name, but the person's name on Google, kept apart (google_name); signing in again renews it (D-346)
@@ -33,7 +32,6 @@ SIGN_IN_SECONDS: float = 300.0  # how long the sign-in page in the browser is wa
 PARTS: tuple[tuple[str, str], ...] = (("Google Calendar", CALDAV_START), ("Google Contacts", CARDDAV_START))
 _WAITING_LOCK = threading.Lock()
 _waiting: dict[str, SignInWaiter] = {}  # ticket -> the sign-in under way, from its start until it has kept what it got
-CODES_COPIED_FILE: str = "google-codes-copied"  # in the settings folder: the one copy of the former file's codes is done (D-364)
 _stopped: set[str] = set()  # tickets stopped before their sign-in started: it refuses at once
 
 
@@ -185,56 +183,12 @@ def google_cancel_sign_in(engine: Engine, parameters: CancelParameters) -> SignI
     return SignInResult("", ())
 
 
-@dataclass(frozen=True, slots=True)
-class CopiedCodes:
-    names: tuple[str, ...]  # the Google accounts that got the codes of the former private file, as Settings > Accounts names them
-
-
-def google_copy_codes(engine: Engine, parameters: NoParameters) -> CopiedCodes:
-    """Once, at the first start of 4.6.646 (D-364): the Google accounts without a client ID get the client ID and client secret of the
-    private file they signed in with before, when this computer has it. Then CODES_COPIED_FILE says it is done and the file is never read
-    again. A credential store that refuses leaves it for the next start."""
-    done = engine.directories.config_directory / CODES_COPIED_FILE
-    if done.exists():
-        return CopiedCodes(())
-    waiting = [item for item in engine.config().accounts if item.google and not item.google_client_id]
-    codes = google_client_codes(google_access.FORMER_CODES_FILE) if waiting else None
-    names: list[str] = []
-    if codes is not None:
-        client_id, secret = codes
-        for item in waiting:  # the secrets first: an account never has a client ID without its secret
-            engine.passwords.set(item.account.account_id, ServerRole.GOOGLE_SECRET, secret)
-        given = {item.account.account_id for item in waiting}
-
-        def give(fresh: AppConfig) -> AppConfig:
-            for item in fresh.accounts:
-                if item.account.account_id in given and not item.google_client_id:
-                    fresh = fresh.with_account(replace(item, google_client_id=client_id))
-            return fresh
-
-        config = engine.change_config(give)
-        for item in config.accounts:
-            if item.account.account_id in given:
-                forget_access(item.account.account_id)
-                label_account(engine, item.account.account_id)
-                names.append(shown_name(item, config.accounts))
-    try:
-        engine.directories.config_directory.mkdir(parents=True, exist_ok=True)
-        done.touch()
-    except OSError:
-        pass  # asked again at the next start, which finds every account with its codes and copies nothing
-    return CopiedCodes(tuple(names))
-
-
 GOOGLE_SIGN_IN: TypedCommand[SignInParameters, SignInResult] = TypedCommand("google.sign-in", SignInParameters, SignInResult)
 GOOGLE_CANCEL_SIGN_IN: TypedCommand[CancelParameters, SignInResult] = TypedCommand("google.cancel-sign-in", CancelParameters, SignInResult)
-GOOGLE_COPY_CODES: TypedCommand[NoParameters, CopiedCodes] = TypedCommand("google.copy-codes", NoParameters, CopiedCodes)
 
 
 def register(registry: CommandRegistry) -> None:
     registry.register(GOOGLE_SIGN_IN.id, "Sign in with Google: add Google Calendar and Google Contacts, or sign a Google account in again", SignInParameters,
                       google_sign_in, doing="Waiting for Google's sign-in in your browser")
-    registry.register(GOOGLE_COPY_CODES.id, "Once: give the Google accounts the client ID and client secret of the former private file",
-                      NoParameters, google_copy_codes, doing="Giving the Google accounts their client ID and client secret")
     registry.register(GOOGLE_CANCEL_SIGN_IN.id, "Stop a Google sign-in under way: it keeps nothing", CancelParameters, google_cancel_sign_in, doing="Stopping the sign-in")
 

@@ -61,9 +61,10 @@ from chrono_mail.sync.mailconflicts import (
 )
 
 # --- Version ------------------------------------------------------------
-__version__ = "commands_conflicts.py 4.8.662"
+__version__ = "commands_conflicts.py 5.1.674"
 
 # --- Version history ----------------------------------------------------
+# v5.1.674: the comments name the owner's rule (OR-2, OR-3, OR-6), no longer a private document
 # v4.8.662: a group's conflict names its members' contacts (member_names), so the window shows each by name, not "A member"
 # v4.4.615: the docstring names the Sync conflicts window (Menu > Sync conflicts…)
 # v4.3.498: Keep both (B-30, B-31, the owner): side both makes Chrono Mail's version an item of its own (on the server first) in every group
@@ -287,7 +288,7 @@ def conflict_recheck(engine: Engine, parameters: NoParameters) -> RecheckResult:
                 except ChronoMailError:
                     continue
                 merged = merge(base_of(store, conflict.collection, conflict.item), ours, conflict.server_text)
-                if conflict.copy_uid:  # a Keep both under way, at any step: only the person's next choice settles it (AGENTS.md 4.1.4)
+                if conflict.copy_uid:  # a Keep both under way, at any step: only the person's next choice settles it (OR-2)
                     continue
                 if merged.text is None or merged.clashes:
                     if merged.clashes != conflict.clashes:

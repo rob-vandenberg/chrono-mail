@@ -26,9 +26,10 @@ from chrono_mail.store.atomic import fsync_directory, replace_file_atomically, w
 from chrono_mail.core.jsontext import load_json
 
 # --- Version ------------------------------------------------------------
-__version__ = "local.py 4.4.615"
+__version__ = "local.py 5.1.674"
 
 # --- Version history ----------------------------------------------------
+# v5.1.674: the comments name the owner's rule (OR-2, OR-3, OR-6), no longer a private document
 # v4.4.615: the ways out for a missing key name Menu > File > Use a recovery code…
 # v3.6.353: the kept index connections are let go before Local Folders takes its rewritten files (D-266)
 # v3.6.350: JSON is read with core.jsontext.load_json: nested without end it is damaged, never a crash; the messages about kept Local
@@ -180,8 +181,7 @@ def _rekey(engine: Engine, old: DataKey, new: DataKey) -> list[str]:
     """Local Folders kept on this computer, written with an older key of this computer, written again with this computer's key: every file
     into a folder of its own, then put in place in two renames; the old files stay aside, never deleted. A crash at any point leaves either
     the old Local Folders in place (an unfinished copy is thrown away at the next setup) or the new one ready to take its place (finished
-    then): never neither (AGENTS.md 4.1.4). A file that cannot be read is left out of the copy (one bad file never stops it, AGENTS.md
-    4.2.1) and named in the answer; it stays in the old files. It needs room for a second copy: without it nothing is done."""
+    then): never neither (OR-2). A file that cannot be read is left out of the copy (one bad file never stops it, OR-3) and named in the answer; it stays in the old files. It needs room for a second copy: without it nothing is done."""
     source = engine.directories.account_directory(LOCAL_ACCOUNT_ID)
     building = source.with_name(REKEYING)
     shutil.rmtree(building, ignore_errors=True)
@@ -223,7 +223,7 @@ def _rekey(engine: Engine, old: DataKey, new: DataKey) -> list[str]:
         essential = [name for name in skipped if not _one_item(name)]
         if essential:  # only a single message or item may stay behind: a folder or a description left out would hide all it holds
             raise OSError(5, f"{essential[0]} could not be read")
-        if engine.durable:  # every folder of the copy on the disk before the mark says it is whole (AGENTS.md 4.1.1)
+        if engine.durable:  # every folder of the copy on the disk before the mark says it is whole (OR-2)
             for directory in sorted((path for path in building.rglob("*") if path.is_dir()), key=lambda path: len(path.parts), reverse=True):
                 fsync_directory(directory)
             fsync_directory(building)

@@ -17,9 +17,10 @@ from typing import override
 from chrono_mail.core import AuthenticationError, ProtocolError
 
 # --- Version ------------------------------------------------------------
-__version__ = "google.py 4.7.658"
+__version__ = "google.py 5.1.674"
 
 # --- Version history ----------------------------------------------------
+# v5.1.674: the comments name the owner's rule (OR-2, OR-3, OR-6), no longer a private document
 # v4.7.658: the sign-in also asks for the tasks permission, for Google Tasks (B-14, D-370)
 # v4.6.650: Google whose name could not be looked up (often no internet) says "Google could not be found (no internet connection?)" (D-366)
 # v4.6.646: Google refusing the client ID or client secret says so, and where they are changed (B-34, D-364)
@@ -228,7 +229,7 @@ def _text_claim(claims: dict[str, object], key: str) -> str:
     return value.strip()[:NAME_LIMIT] if isinstance(value, str) else ""
 
 
-NAME_LIMIT: int = 200  # a name from Google is shown in a list row: longer is cut (AGENTS.md 4.2.2)
+NAME_LIMIT: int = 200  # a name from Google is shown in a list row: longer is cut (OR-3)
 USERINFO_URL: str = "https://openidconnect.googleapis.com/v1/userinfo"
 
 

@@ -2,7 +2,7 @@
 the next message only after the last step of this one: it is read with its marks and tags in its own account, stored in the other (in an
 IMAP account on the server first; offline it is stored here and the next check puts it there) and read back, and only then removed from
 its own account for good (on an IMAP server first; offline the next check does it). Stopped at any moment, a message is in one account or
-in both, never in neither (AGENTS.md 4.1). The two accounts are never open at the same time, so two moves the other way round never wait
+in both, never in neither (OR-2). The two accounts are never open at the same time, so two moves the other way round never wait
 for each other; messages go in groups, each account opened once per group."""
 
 from dataclasses import dataclass, field
@@ -17,9 +17,10 @@ from chrono_mail.engine.session import Engine
 from chrono_mail.engine.undohistory import UndoStep
 
 # --- Version ------------------------------------------------------------
-__version__ = "commands_across.py 4.2.428"
+__version__ = "commands_across.py 5.1.674"
 
 # --- Version history ----------------------------------------------------
+# v5.1.674: the comments name the owner's rule (OR-2, OR-3, OR-6), no longer a private document
 # v4.2.428: only a fixed account goes along (retrieved or sent); a message without one is shown by the rule in the other account (the owner)
 # v4.2.418: a message moved to another account keeps the account that received it (D-292)
 # v3.6.366: Initial: many messages of a folder moved to a folder of another account, message by message, never lost when stopped (D-272)

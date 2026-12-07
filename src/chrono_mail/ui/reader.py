@@ -52,9 +52,10 @@ from chrono_mail.core import displayed_address
 from chrono_mail.ui import appearance, scale
 
 # --- Version ------------------------------------------------------------
-__version__ = "reader.py 4.6.655"
+__version__ = "reader.py 5.1.674"
 
 # --- Version history ----------------------------------------------------
+# v5.1.674: the comments name the owner's rule (OR-2, OR-3, OR-6), no longer a private document
 # v4.6.655: the content of a message keeps its own size (Text of messages), a plain text one from the system's size only; the subject keeps its share (D-367)
 # v4.4.615: The row of files is the header's last part: a frame of its own (readerFiles) in the header's colour with the header's bottom
 #           line under it, so the line lies directly above the message and no band of the window's colour shows between them
@@ -111,7 +112,7 @@ __version__ = "reader.py 4.6.655"
 
 # Mail may contain anything. The page that shows HTML mail runs no JavaScript, follows no link by
 # itself, remembers nothing, and fetches nothing from the internet until the person allows it for
-# that message (AGENTS.md section 4.6).
+# that message (OR-6).
 
 MESSAGE_SCHEME: str = "chrono-message"  # the shown message and its pictures, served from memory by the page's own MessageContent
 MESSAGE_HOST: str = "message"  # one host for every message: one origin, so the web engine keeps its page process and the old picture until the new one

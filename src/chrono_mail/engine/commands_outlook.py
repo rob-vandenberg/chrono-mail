@@ -39,9 +39,10 @@ from chrono_mail.pst.model import PstContact, PstError, PstEvent, PstFailure, Ps
 from chrono_mail.store import clean_tags
 
 # --- Version ------------------------------------------------------------
-__version__ = "commands_outlook.py 4.2.420"
+__version__ = "commands_outlook.py 5.1.674"
 
 # --- Version history ----------------------------------------------------
+# v5.1.674: the comments name the owner's rule (OR-2, OR-3, OR-6), no longer a private document
 # v4.2.420: the item count is typed int (Pyrefly took it for a fixed 0, as only inner functions raise it)
 # v4.2.395: the count goes to the window every 100 items and once at the end of the run (the owner)
 # v4.2.388: the scan says whether an earlier import went through a data file to the end, and which kinds it left out then; again: start
@@ -726,7 +727,7 @@ class _Mailboxes:
 
 
 def _one_item(batch: _Batch, mailboxes: _Mailboxes, journal: Journal, file: _File, item: PstItem) -> str:
-    """One item imported; whatever goes wrong with it fails that item only (AGENTS.md 4.2.1)."""
+    """One item imported; whatever goes wrong with it fails that item only (OR-3)."""
     parameters = batch.parameters
     try:
         match item:

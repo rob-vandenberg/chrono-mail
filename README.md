@@ -59,8 +59,7 @@ Chrono Mail is made for Linux. The program is in English; dates and times follow
 18. [Keyboard shortcuts](#keyboard-shortcuts)
 19. [Questions and problems](#questions-and-problems)
 20. [Help and feedback](#help-and-feedback)
-21. [For developers](#for-developers)
-22. [License](#license)
+21. [License](#license)
 
 ## Install
 
@@ -1665,10 +1664,6 @@ Chrono Mail gives reminders while it is running. Tick **Closing the window keeps
 ## Help and feedback
 
 Found a problem, or missing something? Tell us on the [issues page](https://github.com/rob-vandenberg/chrono-mail/issues).
-
-## For developers
-
-See [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## License
 

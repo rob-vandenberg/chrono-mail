@@ -35,9 +35,10 @@ from chrono_mail.sync.davconflicts import (
 from chrono_mail.sync.davsync import CollectionState, DavState, ItemLink, address_for, digest_of, local_reader, remembered_place, title_of, weigh
 
 # --- Version ------------------------------------------------------------
-__version__ = "davitems.py 4.7.658"
+__version__ = "davitems.py 5.1.674"
 
 # --- Version history ----------------------------------------------------
+# v5.1.674: the comments name the owner's rule (OR-2, OR-3, OR-6), no longer a private document
 # v4.7.658: the client is given the copies here, as the synchronisation gives them (Google Tasks, D-370)
 # v4.4.555: organizer_later: a waiting copy goes to the server without its organizer first, also a later write unless the server is to mail it; a delete drops that, a move takes it along (D-310)
 # v4.4.515: delete(before): the corrected copy still waiting, the delete waits behind it; hold: a copy kept here against what the server holds, with a sync conflict (D-310)
@@ -368,7 +369,7 @@ class ItemGateway:
         ServerRefused and nothing more changes here.
 
         Safe to try again after an interruption at any step, also with a synchronisation, the check at start or a change on either side in
-        between (AGENTS.md 4.1.4). The conflict keeps where it is (davconflicts.record carries it over): the copy's uid before anything is made, so
+        between (OR-2). The conflict keeps where it is (davconflicts.record carries it over): the copy's uid before anything is made, so
         the copy is found by it and never made twice; TAKING, with the text the copy was written from, before the original is touched. From then
         on the copy is the one carrier of Chrono Mail's version and is never written from the original again: the original takes the server's
         version only while it is still that text or a version of the server's (the one it was given, or the newest); changed since (a synchronisation merged into it, or the person),
