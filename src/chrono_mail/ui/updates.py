@@ -5,11 +5,15 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import override
 
-from PySide6.QtCore import QEvent, QObject, QStandardPaths, Qt, QTimer, QUrl, Signal, SignalInstance
-from PySide6.QtGui import QCloseEvent, QDesktopServices
-from PySide6.QtWidgets import QApplication, QDialog, QLabel, QMessageBox, QProgressBar, QPushButton, QWidget
+from PySide6.QtCore import QEvent, QObject, QPointF, QSettings, QSize, QStandardPaths, Qt, QTimer, QUrl, Signal, SignalInstance
+from PySide6.QtGui import QCloseEvent, QColor, QDesktopServices, QFont, QKeyEvent, QPainter, QPaintEvent, QPolygonF, QResizeEvent
+from PySide6.QtWidgets import (
+    QAbstractSlider, QApplication, QDialog, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollBar, QVBoxLayout,
+    QWidget,
+)
 
 from chrono_mail.core import ChronoMailError, program_version
+from chrono_mail.core.colours import ABOUT_DARK, ABOUT_LIGHT, AboutColours
 from chrono_mail.engine.commands_accounts import NoParameters
 from chrono_mail.engine.commands_updates import (
     PROGRESS_WHAT,
@@ -31,18 +35,24 @@ from chrono_mail.engine.commands_updates import (
     VersionParameters,
 )
 from chrono_mail.protocols.releases import DownloadInterrupted, DownloadStopped, GitHubBusy, GitHubUnreachable
-from chrono_mail.ui import forms
+from chrono_mail.ui import forms, scale
+from chrono_mail.ui.colours import theme
 from chrono_mail.ui.operations import SteadyProgressBar
 from chrono_mail.ui.backend import Backend
 from chrono_mail.ui.forms import part
+from chrono_mail.ui.icons import application_icon
 from chrono_mail.ui.mailchecking import ask_choice
 from chrono_mail.ui.plainboxes import plain_tip
 from chrono_mail.ui.prefs import InUse
+from chrono_mail.ui.scale import scale_css, wpx
+from chrono_mail.ui.windowstate import restore_geometry, save_geometry
 
 # --- Version ------------------------------------------------------------
-__version__ = "updates.py 4.2.465"
+__version__ = "updates.py 5.1.675"
 
 # --- Version history ----------------------------------------------------
+# v5.1.675: About is a window as the requirements, section 6, have it: icon, three lines, the installed license without its hard line
+#           breaks and its scroll bar beside it, Check for update and its answer bottom left, Close; its size and place kept (D-377)
 # v4.2.465: the download's progress bar moves at 20 steps a second, only while on screen (SteadyProgressBar, D-266)
 # v4.2.429: after a Linux install: Restart Chrono Mail or Close Chrono Mail, both close without questions (unsaved messages go to Drafts)
 # v4.2.427: Cancel closes the download's window at once (the download stops behind it); Update available waits until the main window is
@@ -247,36 +257,232 @@ class UpdateDownloadedWindow(QDialog):
         super().closeEvent(event)
 
 
+ABOUT_WIDTH: int = 689  # the About window's first and smallest size at the standard size: the sum of its parts (the requirements, 6.1)
+ABOUT_HEIGHT: int = 496
+ABOUT_MARGIN: int = 18
+ICON_SIZE: int = 80
+ICON_GAP: int = 18  # the icon to the text lines, and to the license field
+LICENSE_WIDTH: int = 629  # the license field with its border
+LICENSE_HEIGHT: int = 302
+LICENSE_PADDING: int = 12  # between its border and the text
+BAR_GAP: int = 6  # the license field to its scroll bar, which stands outside its border
+BAR_WIDTH: int = 18
+BUTTONS_GAP: int = 24
+BUTTON_HEIGHT: int = 36
+BUTTON_WIDTH: int = 110  # the smallest width of a button (the owner: Close was too narrow)
+TITLE_SIZE: float = 1.4  # the first line, to the program's font
+ABOUT_GEOMETRY: str = "about_geometry"
+REPOSITORY: str = "https://github.com/rob-vandenberg/chrono-mail"
+LINUX_LICENSE: Path = Path("/usr/share/doc/chrono-mail/LICENSE")  # where the .deb and the .rpm put it
+ARROW_WIDTH: float = 0.45  # a scroll bar arrow, to the width of the bar
+ARROW_HEIGHT: float = 0.25
+END_STEPS: int = 100  # End goes on to the true end at most this many times
+CENTRED: int = 10  # a line of the license this far in or more is a centred heading: it keeps a line of its own
+
+
+def license_file() -> Path:
+    """The license file this copy was installed with, never a copy of it: the .deb and .rpm put it in the documentation folder, the Windows
+    setup next to the program; a run from the project folder reads the project's own."""
+    if "__compiled__" in globals():
+        return Path(sys.executable).resolve().parent / "LICENSE" if sys.platform == "win32" else LINUX_LICENSE
+    return Path(__file__).resolve().parents[3] / "LICENSE"
+
+
+def unwrapped(text: str) -> str:
+    """The license without its hard line breaks inside sentences, so it wraps to the field's width: the lines of a paragraph become one;
+    a blank line still parts paragraphs, a centred heading keeps a line of its own, every line keeps its indent, and a line that ends in an address between < and >
+    (a copyright line of the notice) too."""
+    paragraphs: list[str] = []
+    lines: list[str] = []
+    for line in [*text.splitlines(), ""]:
+        if not line.strip():
+            if lines:
+                paragraphs.append("\n".join(lines))
+                lines = []
+            continue
+        centred = len(line) - len(line.lstrip()) >= CENTRED
+        if lines and not centred and not lines[-1].endswith(">") and not lines[-1].endswith("\0"):
+            lines[-1] = f"{lines[-1]} {line.strip()}"
+        else:
+            lines.append(line.rstrip() + ("\0" if centred else ""))  # its own indent stays: a centred heading, a paragraph's first line
+    return "\n\n".join(paragraph.replace("\0", "") for paragraph in paragraphs)
+
+
+def license_text() -> str:
+    """The text the license field shows: the installed license file without its hard line breaks; when it cannot be read, where it was sought."""
+    path = license_file()
+    try:
+        return unwrapped(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError):
+        return f"The license file could not be read: {path}"
+
+
+class LicenseText(QPlainTextEdit):
+    """The license, read only; its keys scroll it: Up and Down a line, Page Up and Page Down a page, Home and End to the start and the end."""
+
+    KEYS: dict[Qt.Key, QAbstractSlider.SliderAction] = {
+        Qt.Key.Key_Up: QAbstractSlider.SliderAction.SliderSingleStepSub,
+        Qt.Key.Key_Down: QAbstractSlider.SliderAction.SliderSingleStepAdd,
+        Qt.Key.Key_PageUp: QAbstractSlider.SliderAction.SliderPageStepSub,
+        Qt.Key.Key_PageDown: QAbstractSlider.SliderAction.SliderPageStepAdd,
+        Qt.Key.Key_Home: QAbstractSlider.SliderAction.SliderToMinimum,
+        Qt.Key.Key_End: QAbstractSlider.SliderAction.SliderToMaximum,
+    }
+
+    resized = Signal()  # its page, and so the page of the bar beside it, follows its height
+
+    @override
+    def resizeEvent(self, e: QResizeEvent) -> None:  # noqa: N802 - Qt's name
+        super().resizeEvent(e)
+        self.resized.emit()
+
+    @override
+    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 - Qt's name
+        action = self.KEYS.get(Qt.Key(event.key())) if event.modifiers() == Qt.KeyboardModifier.NoModifier else None
+        if action is None:
+            super().keyPressEvent(event)
+            return
+        bar = self.verticalScrollBar()
+        bar.triggerAction(action)
+        steps = 0
+        while action == QAbstractSlider.SliderAction.SliderToMaximum and bar.value() < bar.maximum() and steps < END_STEPS:
+            bar.triggerAction(action)  # the text is laid out as it comes into view, so its end lies further on than first known
+            steps += 1
+
+
+class LicenseBar(QScrollBar):
+    """The license field's scroll bar, beside the field: its two arrows are drawn here, in the handle's colour (a style sheet cannot)."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(Qt.Orientation.Vertical, parent)
+        self.arrow_colour: QColor = QColor()
+
+    @override
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 - Qt's name
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(self.arrow_colour)
+        side = self.width()  # the arrow buttons are squares at the two ends
+        half, high = side * ARROW_WIDTH / 2, side * ARROW_HEIGHT
+        middle = side / 2
+        top_tip = (side - high) / 2
+        painter.drawPolygon(QPolygonF([QPointF(middle, top_tip), QPointF(middle + half, top_tip + high), QPointF(middle - half, top_tip + high)]))
+        bottom_tip = self.height() - top_tip
+        painter.drawPolygon(QPolygonF([QPointF(middle, bottom_tip), QPointF(middle + half, bottom_tip - high), QPointF(middle - half, bottom_tip - high)]))
+        painter.end()
+
+
 class AboutWindow(QDialog):
-    """The version and the license, and Check for updates in a copy updated through an installer: it may connect by itself and offers a
-    skipped version again (D-293)."""
+    """The About window (the requirements, section 6): the icon, the name and version, the copyright and the link to the repository; the
+    license in a field of its own with its scroll bar beside it; Check for update in a copy updated through an installer, which may connect
+    by itself and offers a skipped version again (D-293), and Close. A window: it can be resized and keeps its size and place (D-377)."""
 
     found = Signal(object)  # UpdateCheck: a newer version, offered once this window closed
 
-    def __init__(self, backend: Backend, parent: QWidget) -> None:
+    def __init__(self, backend: Backend, parent: QWidget, settings: QSettings | None = None) -> None:
         super().__init__(parent)
         self._backend: Backend = backend
+        self._settings: QSettings | None = settings
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        form = forms.fill(self, "about")  # D-276
-        text = part(form, QLabel, "text")
-        text.setTextFormat(Qt.TextFormat.RichText)
-        text.setText(f"<b>Chrono Mail</b> version {html.escape(program_version())}<br>An open-source e-mail client for Linux.<br><br>License: AGPL-3.0")
+        self.setObjectName("About")
+        form = forms.fill(self, "about", {"license": LicenseText, "licenseBar": LicenseBar})  # D-276
+        outer = self.layout()
+        assert outer is not None
+        outer.setContentsMargins(0, 0, 0, 0)  # the window's margin is the form's own, 18 on every side
+        root = form.layout()
+        assert isinstance(root, QVBoxLayout)
+        margin = wpx(ABOUT_MARGIN)
+        root.setContentsMargins(margin, margin, margin, margin)
+        root.setSpacing(0)
+        root.insertSpacing(1, wpx(ICON_GAP))
+        root.insertSpacing(3, wpx(BUTTONS_GAP))
+        top = form.findChild(QHBoxLayout, "top")
+        assert top is not None
+        top.setSpacing(wpx(ICON_GAP))
+        icon = part(form, QLabel, "icon")
+        icon.setFixedSize(wpx(ICON_SIZE), wpx(ICON_SIZE))
+        icon.setPixmap(application_icon().pixmap(QSize(wpx(ICON_SIZE), wpx(ICON_SIZE)), self.devicePixelRatioF()))
+        lines = part(form, QWidget, "lines")
+        lines.setFixedHeight(wpx(ICON_SIZE))  # the first line at the icon's top, the last at its bottom, the middle one halfway
+        lines_layout = lines.layout()
+        assert lines_layout is not None
+        lines_layout.setContentsMargins(0, 0, 0, 0)
+        lines_layout.setSpacing(0)
+        self.title: QLabel = part(form, QLabel, "title")
+        self.title.setTextFormat(Qt.TextFormat.PlainText)
+        self.title.setText(f"Chrono Mail {program_version()}")
+        bold = QFont(self.font())
+        bold.setBold(True)
+        bold.setPointSizeF(self.font().pointSizeF() * TITLE_SIZE)
+        self.title.setFont(bold)
+        self.copyright: QLabel = part(form, QLabel, "copyright")
+        colours = ABOUT_DARK if theme().dark else ABOUT_LIGHT
+        self.link: QLabel = part(form, QLabel, "link")
+        self.link.setTextFormat(Qt.TextFormat.RichText)
+        self.link.setText(f'<a href="{REPOSITORY}" style="color: {colours.link};">{REPOSITORY}</a>')
+        self.link.setOpenExternalLinks(True)
+        row = form.findChild(QHBoxLayout, "licenseRow")
+        assert row is not None
+        row.setSpacing(wpx(BAR_GAP))
+        self.license: LicenseText = part(form, LicenseText, "license")
+        self.license.setReadOnly(True)
+        self.license.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)  # no caret: its keys scroll it (LicenseText)
+        self.license.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)  # its own bar stands beside it, outside its border
+        self.license.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.license.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
+        self.license.document().setDocumentMargin(wpx(LICENSE_PADDING) - 1)  # the text 12 from the border, of 1
+        self.license.setMinimumSize(wpx(LICENSE_WIDTH), wpx(LICENSE_HEIGHT))
+        self.license.setPlainText(license_text())
+        self.bar: LicenseBar = part(form, LicenseBar, "licenseBar")
+        self.bar.setFixedWidth(wpx(BAR_WIDTH))
+        self.bar.arrow_colour = QColor(colours.handle)
+        inner = self.license.verticalScrollBar()
+        inner.rangeChanged.connect(self._range)
+        inner.valueChanged.connect(self.bar.setValue)
+        self.bar.valueChanged.connect(inner.setValue)
+        self.license.resized.connect(self._steps)
+        self._range(inner.minimum(), inner.maximum())
+        buttons = form.findChild(QHBoxLayout, "buttons")
+        assert buttons is not None
+        buttons.setSpacing(wpx(ICON_GAP))
         self.update_note: QLabel = _plain(form, "updateNote")
         _note(self.update_note, "")
+        buttons.setStretchFactor(self.update_note, 1)  # the answer takes the room between the two buttons, on one line where it fits
         self.check_button: QPushButton = part(form, QPushButton, "checkUpdates")
+        self.check_button.setFixedHeight(wpx(BUTTON_HEIGHT))
         self.check_button.setEnabled(False)
         self.check_button.hide()  # until the engine said whether this copy is updated through an installer; never shown in one that is not (the owner)
-        keep_place = self.check_button.sizePolicy()
-        keep_place.setRetainSizeWhenHidden(True)  # the window keeps its size when the button comes
-        self.check_button.setSizePolicy(keep_place)
         self.answered: bool = False  # the engine said whether this copy is updated through an installer
         self._reason: str = ""  # why this copy is not updated from here, as the engine said
         self.check_button.clicked.connect(self.check_now)
-        close = part(form, QPushButton, "close")
-        close.setDefault(True)
-        close.clicked.connect(self.accept)
+        self.close_button: QPushButton = part(form, QPushButton, "close")
+        self.close_button.setFixedHeight(wpx(BUTTON_HEIGHT))
+        self.close_button.setDefault(True)
+        for button in (self.check_button, self.close_button):
+            button.setMinimumWidth(wpx(BUTTON_WIDTH))  # at least as wide as in the requirements' picture; wider for a longer label
+        self.close_button.clicked.connect(self.accept)
+        self.setStyleSheet(_about_look(colours))
+        self.setMinimumSize(wpx(ABOUT_WIDTH), wpx(ABOUT_HEIGHT))
+        self.resize(wpx(ABOUT_WIDTH), wpx(ABOUT_HEIGHT))
+        restore_geometry(self, settings, ABOUT_GEOMETRY)  # as it was last closed; the first time centred on the main window
+        self.license.setFocus()
         backend.ask(UPDATE_SHOW, NoParameters(), self._shown, owner=self)
-        forms.smallest(self, WINDOW_WIDTH)
+
+    def _range(self, low: int, high: int) -> None:
+        self.bar.setRange(low, high)
+        self._steps()
+
+    def _steps(self) -> None:
+        inner = self.license.verticalScrollBar()
+        self.bar.setPageStep(inner.pageStep())
+        self.bar.setSingleStep(inner.singleStep())
+
+    @override
+    def done(self, arg__1: int) -> None:
+        save_geometry(self, self._settings, ABOUT_GEOMETRY)
+        super().done(arg__1)
 
     def _shown(self, setup: UpdateSetup) -> None:
         self._reason = setup.reason
@@ -306,6 +512,26 @@ class AboutWindow(QDialog):
         _note(self.update_note, _why_not_checked(error))
 
 
+def _about_look(colours: AboutColours) -> str:
+    """The About window in the colours every chrono application gives it, at the size factor of the windows."""
+    return scale_css(f"""
+QDialog#About {{ background: {colours.window}; }}
+QDialog#About QLabel {{ color: {colours.text}; }}
+QPlainTextEdit#license {{ background: {colours.field}; color: {colours.text}; border: 1px solid {colours.border}; padding: 0;
+    selection-background-color: {colours.selection}; selection-color: {colours.on_selection}; }}
+QScrollBar#licenseBar:vertical {{ background: {colours.field}; border: 1px solid {colours.border}; width: {BAR_WIDTH}px; margin: {BAR_WIDTH}px 0 {BAR_WIDTH}px 0; }}
+QScrollBar#licenseBar::handle:vertical {{ background: {colours.handle}; min-height: 24px; margin: 2px; border-radius: 3px; }}
+QScrollBar#licenseBar::add-page:vertical, QScrollBar#licenseBar::sub-page:vertical {{ background: none; }}
+QScrollBar#licenseBar::sub-line:vertical {{ background: {colours.field}; border: 1px solid {colours.border}; height: {BAR_WIDTH}px;
+    subcontrol-position: top; subcontrol-origin: margin; }}
+QScrollBar#licenseBar::add-line:vertical {{ background: {colours.field}; border: 1px solid {colours.border}; height: {BAR_WIDTH}px;
+    subcontrol-position: bottom; subcontrol-origin: margin; }}
+QScrollBar#licenseBar::up-arrow:vertical, QScrollBar#licenseBar::down-arrow:vertical {{ image: none; width: 0; height: 0; }}
+QDialog#About QPushButton {{ color: {colours.button_text}; border: 1px solid {colours.button_outline}; border-radius: 4px; padding: 0 16px;
+    background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 {colours.button_top}, stop: 1 {colours.button_bottom}); }}
+""", scale.windows())
+
+
 def _why_not_checked(error: ChronoMailError) -> str:
     """What went wrong with a check, in calm words: GitHub not reached, GitHub busy, or what the engine said (its list could not be read)."""
     if isinstance(error, GitHubUnreachable):
@@ -333,9 +559,11 @@ class Updates(QObject):
 
     def __init__(
         self, backend: Backend, prefs: InUse, window: QWidget, quit_program: Callable[[], None], closed_for_good: SignalInstance, in_sight: Callable[[], bool],
-        quit_for_update: Callable[[], None],
+        quit_for_update: Callable[[], None], settings: QSettings | None = None,
     ) -> None:
         super().__init__(window)
+        self._settings: QSettings | None = settings  # where the About window keeps its size and place
+        self._about: AboutWindow | None = None  # the About window open now
         self._in_sight: Callable[[], bool] = in_sight  # the main window is on screen: shown, not minimized, not only in the notification area
         self._quit_for_update: Callable[[], None] = quit_for_update  # after a Linux install: closes without questions (the owner)
         self._backend: Backend = backend
@@ -439,9 +667,20 @@ class Updates(QObject):
             self.offer(check)
 
     def about(self) -> None:
-        about = AboutWindow(self._backend, self._window)
+        """The About window, one at a time: F1 again brings the open one to the front."""
+        if self._about is not None:
+            self._about.raise_()
+            self._about.activateWindow()
+            return
+        about = AboutWindow(self._backend, self._window, self._settings)
         about.found.connect(self._found_by_hand)
-        about.open()
+        about.destroyed.connect(self._about_closed)
+        self._about = about
+        about.show()
+        about.activateWindow()
+
+    def _about_closed(self) -> None:
+        self._about = None
 
     def _found_by_hand(self, check: UpdateCheck) -> None:
         QTimer.singleShot(0, lambda: self.offer(check, by_hand=True))  # once About has closed

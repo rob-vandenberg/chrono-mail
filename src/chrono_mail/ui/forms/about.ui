@@ -7,33 +7,82 @@
   </property>
   <layout class="QVBoxLayout" name="layout">
    <item>
-    <widget class="QLabel" name="text" />
+    <layout class="QHBoxLayout" name="top">
+     <item>
+      <widget class="QLabel" name="icon" />
+     </item>
+     <item>
+      <widget class="QWidget" name="lines">
+       <layout class="QVBoxLayout" name="linesLayout">
+        <item>
+         <widget class="QLabel" name="title" />
+        </item>
+        <item>
+         <spacer name="titleBelow">
+          <property name="orientation">
+           <enum>Qt::Vertical</enum>
+          </property>
+         </spacer>
+        </item>
+        <item>
+         <widget class="QLabel" name="copyright">
+          <property name="text">
+           <string>Copyright © 2026 Rob Vandenberg</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <spacer name="copyrightBelow">
+          <property name="orientation">
+           <enum>Qt::Vertical</enum>
+          </property>
+         </spacer>
+        </item>
+        <item>
+         <widget class="QLabel" name="link" />
+        </item>
+       </layout>
+      </widget>
+     </item>
+     <item>
+      <spacer name="topRight">
+       <property name="orientation">
+        <enum>Qt::Horizontal</enum>
+       </property>
+      </spacer>
+     </item>
+    </layout>
    </item>
    <item>
-    <widget class="QLabel" name="updateNote" />
+    <layout class="QHBoxLayout" name="licenseRow">
+     <item>
+      <widget class="QPlainTextEdit" name="license" />
+     </item>
+     <item>
+      <widget class="QScrollBar" name="licenseBar">
+       <property name="orientation">
+        <enum>Qt::Vertical</enum>
+       </property>
+      </widget>
+     </item>
+    </layout>
    </item>
    <item>
-    <layout class="QHBoxLayout" name="buttons" stretch="0,1,0">
+    <layout class="QHBoxLayout" name="buttons">
      <item>
       <widget class="QPushButton" name="checkUpdates">
        <property name="text">
-        <string>Check for updates</string>
+        <string>Check for update</string>
        </property>
       </widget>
+     </item>
+     <item>
+      <widget class="QLabel" name="updateNote" />
      </item>
      <item>
       <spacer name="buttonsMiddle">
        <property name="orientation">
         <enum>Qt::Horizontal</enum>
-       </property>
-       <property name="sizeType">
-        <enum>QSizePolicy::Expanding</enum>
-       </property>
-       <property name="sizeHint" stdset="0">
-        <size>
-         <width>0</width>
-         <height>0</height>
-        </size>
        </property>
       </spacer>
      </item>

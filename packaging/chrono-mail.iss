@@ -1,6 +1,7 @@
 ; --- Version ------------------------------------------------------------
-; chrono-mail.iss 5.0.670
+; chrono-mail.iss 5.1.675
 ; --- Version history ----------------------------------------------------
+; v5.1.675: LICENSE is installed next to the program: the About window shows it (D-377)
 ; v5.0.670: the setup is named chrono-mail-<version>-x64-setup.exe
 ; v4.4.507: Chrono Mail is offered under Open with for .ics files, never made their default (D-310 step 4)
 ; v4.2.435: the setup is named chrono-mail_<version>_x64_setup.exe
@@ -49,6 +50,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 Source: "{#Source}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\Chrono Mail"; Filename: "{app}\chrono-mail.exe"; AppUserModelID: "chrono-mail.ChronoMail"

@@ -75,9 +75,10 @@ from chrono_mail.ui.windowstate import restore_geometry, save_geometry
 from chrono_mail.core.words import counted
 
 # --- Version ------------------------------------------------------------
-__version__ = "mainwindow.py 5.1.674"
+__version__ = "mainwindow.py 5.1.675"
 
 # --- Version history ----------------------------------------------------
+# v5.1.675: the About window gets the settings, where it keeps its size and place (D-377)
 # v5.1.674: the one-time copy of the Google codes at the start is gone: it had done its work (D-364, D-376)
 # v4.8.662: a tooltip at the size of the window the mouse is over (appearance.TooltipSize, D-367)
 # v4.7.657: the folder list gets the mail's Undo: Rename folder and Delete folder are undone (B-18 step 2, D-369)
@@ -431,7 +432,7 @@ class MainWindow(QMainWindow):
         self.rebuilds.running_changed.connect(self.checking.rebuild_running)
         self.rebuilds.quit_requested.connect(self.quit_program)
         self.updates: Updates = Updates(  # D-293
-            backend, self.prefs, self, self.quit_program, self.closed_for_good, self._on_screen, self.quit_for_update,
+            backend, self.prefs, self, self.quit_program, self.closed_for_good, self._on_screen, self.quit_for_update, self.settings,
         )
         self.checking.went_online.connect(self.updates.went_online)
         self.composing.certificate_stopped.connect(self.checking.ask_after_send)  # Send stopped by a certificate: asks once its window closed

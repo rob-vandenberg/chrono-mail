@@ -3,9 +3,10 @@ import re
 from dataclasses import dataclass, replace
 
 # --- Version ------------------------------------------------------------
-__version__ = "colours.py 4.6.640"
+__version__ = "colours.py 5.1.675"
 
 # --- Version history ----------------------------------------------------
+# v5.1.675: ABOUT_DARK and ABOUT_LIGHT: the eleven mandatory colours of the About window in both themes (D-377)
 # v4.6.640: TEXT_COLOUR_ROWS: the grids of Font Style's Text Color and Background Color in the New message window (D-363)
 # v4.4.600: GOOGLE_COLOUR_NAMES: the name Google gives each of its eleven colours, the name of its tag here (D-339)
 # v4.4.598: GOOGLE_EVENT_COLOURS and google_colour_nearest: Google's event colours by their number, the nearest one to a colour (D-337)
@@ -431,4 +432,32 @@ TEXT_COLOUR_ROWS: tuple[tuple[str, ...], ...] = (
     ("#cc0000", "#cc7a00", "#cccc00", "#00cc00", "#00cccc", "#0000cc", "#7a00cc", "#cc00cc"),
     ("#8c0000", "#8c5400", "#8c8c00", "#008c00", "#008c8c", "#00008c", "#54008c", "#8c008c"),
     ("#4d0000", "#4d2e00", "#4d4d00", "#004d00", "#004d4d", "#00004d", "#2e004d", "#4d004d"),
+)
+
+
+@dataclass(frozen=True, slots=True)
+class AboutColours:
+    """The colours of the About window, the same in every chrono application (the requirements, section 6.1)."""
+
+    window: str  # the window's background
+    text: str  # the text lines and the license text
+    field: str  # the license field's background
+    border: str  # the border of the license field and of its scroll bar
+    handle: str  # the scroll bar's handle
+    button_top: str  # the buttons: a gradient from top to bottom
+    button_bottom: str
+    link: str  # the link to the repository
+    button_text: str
+    button_outline: str
+    selection: str  # selected text: its background
+    on_selection: str  # selected text: the text
+
+
+ABOUT_DARK: AboutColours = AboutColours(
+    window="#2b2d30", text="#e8e8e8", field="#1f2124", border="#222427", handle="#707173", button_top="#4b4e52", button_bottom="#404347",
+    link="#5a88b5", button_text="#e8e8e8", button_outline="#212224", selection="#3d81c9", on_selection="#ffffff",
+)
+ABOUT_LIGHT: AboutColours = AboutColours(
+    window="#efefef", text="#1c1c1c", field="#ffffff", border="#b8b8b8", handle="#a4a4a4", button_top="#fefefe", button_bottom="#e4e4e4",
+    link="#5e8abe", button_text="#1c1c1c", button_outline="#afafaf", selection="#2d6fb8", on_selection="#ffffff",
 )
