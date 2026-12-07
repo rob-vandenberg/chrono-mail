@@ -48,9 +48,11 @@ from chrono_mail.ui.scale import scale_css, wpx
 from chrono_mail.ui.windowstate import restore_geometry, save_geometry
 
 # --- Version ------------------------------------------------------------
-__version__ = "updates.py 5.1.675"
+__version__ = "updates.py 5.1.676"
 
 # --- Version history ----------------------------------------------------
+# v5.1.676: About as the changed section 6 has it: 11 pt (the title 1.4 x), Check for update 150 and Close 100 wide, the answer 16 after
+#           the button in an area of 360 that wraps (D-377)
 # v5.1.675: About is a window as the requirements, section 6, have it: icon, three lines, the installed license without its hard line
 #           breaks and its scroll bar beside it, Check for update and its answer bottom left, Close; its size and place kept (D-377)
 # v4.2.465: the download's progress bar moves at 20 steps a second, only while on screen (SteadyProgressBar, D-266)
@@ -269,7 +271,11 @@ BAR_GAP: int = 6  # the license field to its scroll bar, which stands outside it
 BAR_WIDTH: int = 18
 BUTTONS_GAP: int = 24
 BUTTON_HEIGHT: int = 36
-BUTTON_WIDTH: int = 110  # the smallest width of a button (the owner: Close was too narrow)
+CHECK_WIDTH: int = 150  # Check for update
+CLOSE_WIDTH: int = 100
+NOTE_GAP: int = 16  # Check for update to its answer
+NOTE_WIDTH: int = 360  # the answer's area: a longer answer wraps
+FONT_POINTS: float = 11.0  # the whole window's font, at the standard size
 TITLE_SIZE: float = 1.4  # the first line, to the program's font
 ABOUT_GEOMETRY: str = "about_geometry"
 REPOSITORY: str = "https://github.com/rob-vandenberg/chrono-mail"
@@ -387,6 +393,9 @@ class AboutWindow(QDialog):
         self._settings: QSettings | None = settings
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.setObjectName("About")
+        font = QFont(self.font())
+        font.setPointSizeF(FONT_POINTS * scale.windows())  # 11 pt, scaled with the UI scaling, whatever the program's font
+        self.setFont(font)
         form = forms.fill(self, "about", {"license": LicenseText, "licenseBar": LicenseBar})  # D-276
         outer = self.layout()
         assert outer is not None
@@ -446,10 +455,10 @@ class AboutWindow(QDialog):
         self._range(inner.minimum(), inner.maximum())
         buttons = form.findChild(QHBoxLayout, "buttons")
         assert buttons is not None
-        buttons.setSpacing(wpx(ICON_GAP))
+        buttons.setSpacing(wpx(NOTE_GAP))
         self.update_note: QLabel = _plain(form, "updateNote")
         _note(self.update_note, "")
-        buttons.setStretchFactor(self.update_note, 1)  # the answer takes the room between the two buttons, on one line where it fits
+        self.update_note.setFixedWidth(wpx(NOTE_WIDTH))  # a longer answer wraps
         self.check_button: QPushButton = part(form, QPushButton, "checkUpdates")
         self.check_button.setFixedHeight(wpx(BUTTON_HEIGHT))
         self.check_button.setEnabled(False)
@@ -460,10 +469,12 @@ class AboutWindow(QDialog):
         self.close_button: QPushButton = part(form, QPushButton, "close")
         self.close_button.setFixedHeight(wpx(BUTTON_HEIGHT))
         self.close_button.setDefault(True)
-        for button in (self.check_button, self.close_button):
-            button.setMinimumWidth(wpx(BUTTON_WIDTH))  # at least as wide as in the requirements' picture; wider for a longer label
+        self.check_button.setFixedWidth(wpx(CHECK_WIDTH))
+        self.close_button.setFixedWidth(wpx(CLOSE_WIDTH))
         self.close_button.clicked.connect(self.accept)
         self.setStyleSheet(_about_look(colours))
+        for each in (self.copyright, self.link, self.license, self.update_note, self.check_button, self.close_button):
+            each.setFont(font)  # a text field has a font of its own in Qt: every part gets the window's 11 pt itself
         self.setMinimumSize(wpx(ABOUT_WIDTH), wpx(ABOUT_HEIGHT))
         self.resize(wpx(ABOUT_WIDTH), wpx(ABOUT_HEIGHT))
         restore_geometry(self, settings, ABOUT_GEOMETRY)  # as it was last closed; the first time centred on the main window
@@ -527,7 +538,7 @@ QScrollBar#licenseBar::sub-line:vertical {{ background: {colours.field}; border:
 QScrollBar#licenseBar::add-line:vertical {{ background: {colours.field}; border: 1px solid {colours.border}; height: {BAR_WIDTH}px;
     subcontrol-position: bottom; subcontrol-origin: margin; }}
 QScrollBar#licenseBar::up-arrow:vertical, QScrollBar#licenseBar::down-arrow:vertical {{ image: none; width: 0; height: 0; }}
-QDialog#About QPushButton {{ color: {colours.button_text}; border: 1px solid {colours.button_outline}; border-radius: 4px; padding: 0 16px;
+QDialog#About QPushButton {{ color: {colours.button_text}; border: 1px solid {colours.button_outline}; border-radius: 4px; padding: 0 4px;
     background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 {colours.button_top}, stop: 1 {colours.button_bottom}); }}
 """, scale.windows())
 
