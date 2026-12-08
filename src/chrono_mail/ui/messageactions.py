@@ -31,9 +31,11 @@ from chrono_mail.ui.whendialog import WhenDialog
 from chrono_mail.core.words import counted
 
 # --- Version ------------------------------------------------------------
-__version__ = "messageactions.py 4.4.560"
+__version__ = "messageactions.py 5.1.678"
 
 # --- Version history ----------------------------------------------------
+# v5.1.678: Archive and Unarchive are two actions: Archive only archives, Unarchive only brings back archived messages; the junk key
+#           does only Move to Junk (Not junk has its own key, the same by standard: the owner, D-378)
 # v4.4.560: mark_by_icon: a click in the Flag or Unread column turns that mark of that one message the other way (D-319)
 # v4.2.415: a selection is moved as single messages in principle (the owner, D-178, D-287): each is checked as if moved alone (in memory),
 #           those that may go are moved together, one command per folder; the rest stay and the status line says why; a drop no longer
@@ -318,8 +320,12 @@ class MessageActions(QObject):
             return
         if self._messages.deferred(lambda: self.unarchive_selected()):
             return
-        rows = self._messages.selected_rows()
-        if not rows or self._state.view.account is None:
+        selected = self._messages.selected_rows()
+        if not selected or self._state.view.account is None:
+            return
+        rows = [row for row in selected if self._state.archived(row)]  # only an archived message goes back
+        if not rows:
+            self._status.show("Nothing was moved: only an archived message goes back")
             return
         number = self._undoing.new_action()
         self.act_many(
@@ -328,16 +334,12 @@ class MessageActions(QObject):
         )
 
     def archive_selected(self) -> None:
-        """Archive, or Unarchive when every selected message is archived: it follows the messages, never the folder on the left (a
-        search of all folders shows messages of every folder, D-101)."""
+        """Archive the selected messages that are not archived yet (Unarchive is an action of its own, D-378)."""
         if self._messages.paused_at_edge(keyed=True, again=lambda: self.archive_selected()):
             return
         if self._messages.deferred(lambda: self.archive_selected()):
             return
         selected = self._messages.selected_rows()
-        if self._state.all_archived(selected):
-            self.unarchive_selected()
-            return
         rows = [row for row in selected if not self._state.archived(row)]  # already there
         if not self._messages.selected_rows() or self._state.view.account is None:
             return
@@ -384,10 +386,6 @@ class MessageActions(QObject):
         if place not in known:
             known[place] = self._state.folder_role_of(*place) == "junk"
         return known[place]
-
-    def junk_key(self) -> None:
-        """One key does both, as the folder decides: Move to Junk, or in Junk back to the Inbox."""
-        self.junk_selected(not self._state.in_junk(self._messages.current_row()))
 
     # --- snooze ----------------------------------------------------------------------------------------------------------
 

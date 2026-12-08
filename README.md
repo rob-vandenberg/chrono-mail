@@ -56,7 +56,7 @@ Chrono Mail is made for Linux. The program is in English; dates and times follow
 15. [Backup and restore](#backup-and-restore)
 16. [Security and privacy](#security-and-privacy)
 17. [Settings](#settings)
-18. [Keyboard shortcuts](#keyboard-shortcuts)
+18. [Keyboard shortcuts](#keyboard-shortcuts-1)
 19. [Questions and problems](#questions-and-problems)
 20. [Help and feedback](#help-and-feedback)
 21. [License](#license)
@@ -669,7 +669,7 @@ Messages can be moved to a folder of another account as well. Each message is st
 
 #### Archive
 
-**Archive** (A) moves the selected messages to the account's Archive folder, which is made when needed. Chrono Mail remembers where each message came from: when every selected message is in an archive folder, the button reads **Unarchive** and puts them back where they came from (or in the Inbox).
+**Archive** (A) moves the selected messages to the account's Archive folder, which is made when needed. Chrono Mail remembers where each message came from: when every selected message is in an archive folder, the button shows **Unarchive** (A as well) instead, which puts them back where they came from (or in the Inbox).
 
 #### Snooze
 
@@ -704,7 +704,7 @@ Junk mail goes to the **Junk** folder. With **Filter junk mail** ticked for an a
 
 The filter learns from you: **Move to Junk** (Ctrl+J) and **Not junk (move to Inbox)** teach it, and so do the server's own marks. It never learns from its own guesses. Mail from your contacts, from people you wrote to, and from senders a rule names is never treated as junk. What the filter learns stays on this computer, encrypted.
 
-In the Junk folder, Ctrl+J moves the selected messages back to the Inbox.
+In the Junk folder, Ctrl+J moves the selected messages back to the Inbox: Not junk has Ctrl+J as well, and for a message in Junk it is Not junk that runs.
 
 ### Tags on mail
 
@@ -1505,18 +1505,20 @@ All three are ticked at the start.
    2. **Repair the search index**: brings the index in line with the stored mail.
    3. **Rebuild the search index**: makes the index anew. The window **Rebuilding the index** shows the progress, with **Run in background** and **Abort**. Your mail itself is not changed.
 
-### Keyboard
+### Keyboard shortcuts
 
-Every action with its keys, in a table: **Action** and **Keys**. Click a key field and press the keys you want; Backspace or Delete empties it, and so does the ✕ in the field. A key that two actions would share is pointed out. **Standard keys** puts every key back as it was.
+Every action with its keys. The first line, greyed, is Esc: it cancels and closes a window, and is never the key of an action. Each action shows its first key with **×** and **+**, or "no key"; each further key has a line of its own with **×**. **+** opens **Press the new key**: press the key, with Shift, Ctrl, Alt or Meta if you like (on their own they are no key), or Esc to cancel. A key that another action has is asked first: **OK** gives it to this action instead. **×** removes that key. **Restore defaults**, bottom left while this page is open, puts every key back as it was.
+
+One key is never given to two actions, except to the two actions of a pair, which move a message to a folder and back: **Move to Junk** and **Not junk (works in the Junk folder)**, **Archive** and **Unarchive (works in the Archive folder)**, **Snooze** and **Cancel snooze (works in the Snoozed folder)**. When both have the same key, the folder the message is in decides which one runs; a key only one of them has does only that one.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-keyboard-dark.png">
-  <img alt="Settings, the Keyboard page: every action with its keys" src="docs/images/settings-keyboard-light.png">
+  <img alt="Settings, the Keyboard shortcuts page: every action with its keys" src="docs/images/settings-keyboard-light.png">
 </picture>
 
 ## Keyboard shortcuts
 
-These are the standard keys. You can change every key of the main window in **Settings > Keyboard**. A key works on the part of the window that has the keyboard: the single-letter keys, for example, work in the message list, not while you type in the search field.
+These are the standard keys. You can change every key of the main window in **Settings > Keyboard shortcuts**, and give an action more than one key. A key works on the part of the window that has the keyboard: the single-letter keys, for example, work in the message list, not while you type in the search field.
 
 ### Everywhere
 
@@ -1543,7 +1545,7 @@ These are the standard keys. You can change every key of the main window in **Se
 | Ctrl+U | Mark as unread |
 | R | Toggle read / unread |
 | Insert | Toggle flag |
-| A | Archive (or Unarchive) |
+| A | Archive; for archived messages: Unarchive |
 | S | Snooze… |
 | Ctrl+J | Move to Junk; in Junk: Not junk (move to Inbox) |
 | Shift+Delete | Delete permanently… |

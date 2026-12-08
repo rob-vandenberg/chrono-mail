@@ -54,9 +54,10 @@ from chrono_mail.ui.syncmarks import BOTH, GONE_HERE, GONE_THERE, REFUSED, WHY_W
 from chrono_mail.ui.windowstate import restore_geometry, save_geometry
 
 # --- Version ------------------------------------------------------------
-__version__ = "syncconflicts.py 4.8.663"
+__version__ = "syncconflicts.py 5.1.678"
 
 # --- Version history ----------------------------------------------------
+# v5.1.678: every Undo key the person gave joins the last split again: an action may have several keys (D-378)
 # v4.8.663: an item deleted on one side shows every field of the version that remains, "(deleted)" beside it (the owner)
 # v4.8.662: a group member by its contact's name; Apply is greyed while the fields chosen would end the item before it starts, and a red line under the table says why (Q36)
 # v4.4.615: the docstring names the Sync conflicts window (Menu > Sync conflicts…)
@@ -359,9 +360,9 @@ def _plain(text: str, parent: QWidget) -> QLabel:
 class ConflictDialog(QDialog):
     """Every detail of one conflict, and a choice per clashing field (or of a whole side: an item changed before the agreed version was kept, or
     one deleted on a side). After Apply: `choices` (field key -> local, server or both), or `side` for a whole side (also Keep both). A row of a
-    field that holds several values can be split: both kept (B-31); `undo_key` (the person's Undo key) joins the last split again."""
+    field that holds several values can be split: both kept (B-31); `undo_keys` (the person's Undo keys) join the last split again."""
 
-    def __init__(self, conflict: ConflictSummary, parent: QWidget | None = None, undo_key: str = UNDO_KEY, settings: QSettings | None = None) -> None:
+    def __init__(self, conflict: ConflictSummary, parent: QWidget | None = None, undo_keys: tuple[str, ...] = (UNDO_KEY,), settings: QSettings | None = None) -> None:
         super().__init__(parent)
         self._settings: QSettings | None = settings
         self._opened: QSize | None = None  # the size it had when it was shown: another size at closing is the person's
@@ -399,7 +400,8 @@ class ConflictDialog(QDialog):
         self.keep.clicked.connect(lambda: self._all(KEEP))
         self.retry.clicked.connect(lambda: self._all(RETRY))
         self.keep_both.clicked.connect(lambda: self._all(KEEP_BOTH))
-        self.undo_split: QShortcut = QShortcut(QKeySequence(undo_key), self)  # the person's Undo key: the last split joined again (the owner)
+        self.undo_split: QShortcut = QShortcut(self)  # the person's Undo keys: the last split joined again (the owner)
+        self.undo_split.setKeys([QKeySequence(key) for key in undo_keys])
         self.undo_split.activated.connect(self._join_last)
         self.order_problem: QLabel = part(form, QLabel, "orderProblem")  # the fields chosen would end it before it starts (Q36)
         self.order_problem.setStyleSheet(red_style())
@@ -885,8 +887,8 @@ class SyncConflictsPanel(QWidget):
         return True
 
     def _open_conflict(self, conflict: ConflictSummary) -> None:
-        undo_key = shortcuts(self._settings).get("undo", UNDO_KEY) if self._settings is not None else UNDO_KEY  # the person's own Undo key
-        dialog = ConflictDialog(conflict, self, undo_key, self._settings)
+        undo_keys = shortcuts(self._settings).get("undo", (UNDO_KEY,)) if self._settings is not None else (UNDO_KEY,)  # the person's own Undo keys
+        dialog = ConflictDialog(conflict, self, undo_keys, self._settings)
         if dialog.exec() == QDialog.DialogCode.Accepted:
             if dialog.side:
                 self._settle([conflict.conflict], dialog.side)

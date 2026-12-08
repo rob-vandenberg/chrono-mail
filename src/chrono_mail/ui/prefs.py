@@ -12,9 +12,10 @@ from chrono_mail.ui.weekstart import WEEK_STARTS
 from chrono_mail.core.jsontext import load_json
 
 # --- Version ------------------------------------------------------------
-__version__ = "prefs.py 4.6.652"
+__version__ = "prefs.py 5.1.678"
 
 # --- Version history ----------------------------------------------------
+# v5.1.678: shortcuts: a list of keys per action; a single key text of an older version is read as one key (D-378)
 # v4.6.652: calendar_scale, contacts_scale, tasks_scale: the size of each view; settle_view_sizes gives each that is not stored the Main window's size once (D-367)
 # v4.5.626: sent_from_line: Settings > Templates and Signatures > Attach "Sent from Chrono Mail" (B-24, D-358)
 # v4.4.623: Settings > Writing > Default font: compose_font_family and compose_font_points (D-354)
@@ -120,7 +121,7 @@ DEFAULTS: dict[str, object] = {
     "compose_font_family": "",  # Settings > Writing > Default font: "" the program's own font (D-354)
     "compose_font_points": 0,  # its size in points, sent with every HTML message; 0 the system's size
     "startup_view": "",  # Show on startup (StartupView): "" the last selected folder, "mail\taccount\tkind\tpath" or "section\tname"
-    "shortcuts": "{}",  # the keys the person chose, JSON: action name -> key sequence text
+    "shortcuts": "{}",  # the keys the person chose, JSON: action name -> list of key texts (an older version wrote one text)
     # calendar (D-352)
     "calendar_upcoming_days": calendarlayout.UPCOMING_DAYS,  # the days Upcoming shows, from left to right
     "calendar_custom_weeks": calendarlayout.CUSTOM_WEEKS,  # the weeks the n weeks view shows, from top to bottom
@@ -166,15 +167,24 @@ def allowed_senders(settings: QSettings) -> set[str]:
     return {line.strip().lower() for line in str(settings.value("remote_senders", "")).splitlines() if "@" in line}
 
 
-def shortcuts(settings: QSettings) -> dict[str, str]:
-    """The keys the person chose: action name -> key sequence text ('' for none)."""
+def shortcuts(settings: QSettings) -> dict[str, tuple[str, ...]]:
+    """The keys the person chose: action name -> its keys (empty: no key). An older version wrote one key text per action ('' for
+    none): it is read as that one key (D-378)."""
     try:
         data = load_json(str(settings.value("shortcuts", "{}")))
     except ValueError:
         return {}
     if not isinstance(data, dict):
         return {}
-    return {key: value for key, value in data.items() if isinstance(key, str) and isinstance(value, str) and len(value) <= 40}
+    chosen: dict[str, tuple[str, ...]] = {}
+    for name, value in data.items():
+        if not isinstance(name, str):
+            continue
+        if isinstance(value, str) and len(value) <= 40:
+            chosen[name] = (value,) if value else ()
+        elif isinstance(value, list):
+            chosen[name] = tuple(dict.fromkeys(key for key in value if isinstance(key, str) and key and len(key) <= 40))
+    return chosen
 
 
 
@@ -354,7 +364,7 @@ class Preferences:
     compose_font_family: str = ""
     compose_font_points: int = 0
     startup: StartupView = field(default_factory=StartupView)
-    shortcuts: dict[str, str] = field(default_factory=dict[str, str])  # action name -> key sequence text ("" for none)
+    shortcuts: dict[str, tuple[str, ...]] = field(default_factory=dict[str, tuple[str, ...]])  # action name -> its keys (empty: none)
     calendar_upcoming_days: int = calendarlayout.UPCOMING_DAYS
     calendar_custom_weeks: int = calendarlayout.CUSTOM_WEEKS
     calendar_week_numbers: bool = False

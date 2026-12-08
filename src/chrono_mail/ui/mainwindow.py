@@ -52,6 +52,7 @@ from chrono_mail.ui.recoverydialog import RecoveryDialog
 from chrono_mail.ui.restorekeydialog import RestoreKeyDialog, worth_telling
 from chrono_mail.ui.scale import px
 from chrono_mail.ui.searchfilters import ListFilters, MailSearch
+from chrono_mail.ui.keycapture import PAIRS, normal, shown
 from chrono_mail.ui.sections import CALENDAR, CONTACTS, MAIL, SECTIONS, TASKS, SectionBar
 from chrono_mail.ui.settingsdialog import SettingsContext, SettingsDialog
 from chrono_mail.ui.splitter import PaneSplitter, SideSplitter
@@ -75,9 +76,12 @@ from chrono_mail.ui.windowstate import restore_geometry, save_geometry
 from chrono_mail.core.words import counted
 
 # --- Version ------------------------------------------------------------
-__version__ = "mainwindow.py 5.1.675"
+__version__ = "mainwindow.py 5.1.678"
 
 # --- Version history ----------------------------------------------------
+# v5.1.678: several keys per action; Move to Junk and Not junk, Archive and Unarchive (two actions now), Snooze and Cancel snooze
+#           may share a key, and then the folder of the message decides; Redo's second key is its own; clear names for Settings
+#           > Keyboard shortcuts (the owner, D-378)
 # v5.1.675: the About window gets the settings, where it keeps its size and place (D-377)
 # v5.1.674: the one-time copy of the Google codes at the start is gone: it had done its work (D-364, D-376)
 # v4.8.662: a tooltip at the size of the window the mouse is over (appearance.TooltipSize, D-367)
@@ -379,12 +383,12 @@ class MainWindow(QMainWindow):
 
     MESSAGE_ACTIONS: tuple[str, ...] = (  # need a selected message: greyed out while none is selected
         "reply", "reply_all", "forward", "forward_attachment", "archive", "snooze", "read", "unread", "flag", "unflag", "toggle_read", "toggle_flag",
-        "move_to", "quick_move", "copy_to", "quick_copy", "junk", "delete_forever", "open", "save_as", "source", "print", "edit_draft",
+        "move_to", "quick_move", "copy_to", "quick_copy", "junk", "delete_forever", "open", "save_as", "source", "print", "edit_draft", "unarchive",
     )
     MAIL_ONLY: tuple[str, ...] = (
         "reply", "reply_all", "forward", "edit_draft", "save_as", "source", "print", "open", "junk", "not_junk", "next_unread", "previous_unread", "archive", "mark_all_read",
         "empty_folder", "read", "unread", "flag", "unflag", "snooze", "toggle_read", "toggle_flag", "delete_forever", "move_to", "quick_move", "copy_to", "quick_copy",
-        "go_to_folder", "next_message", "previous_message", "advanced", "new_folder", "rename_folder", "delete_folder",
+        "go_to_folder", "next_message", "previous_message", "advanced", "new_folder", "rename_folder", "delete_folder", "unarchive", "cancel_snooze",
     )
 
     def __init__(self, backend: Backend, settings: QSettings, parent: QWidget | None = None) -> None:
@@ -417,7 +421,11 @@ class MainWindow(QMainWindow):
         scale.follow_fonts(self)  # after the style sheet: setting it gives every part the program's font again (D-367)
         self._build_parts()
         self._build_actions()
-        self._default_shortcuts: dict[str, str] = {name: action.shortcut().toString() for name, action in vars(self).items() if name.startswith("act_") and isinstance(action, QAction)}
+        self._default_shortcuts: dict[str, tuple[str, ...]] = {
+            name: tuple(key.toString() for key in action.shortcuts()) for name, action in vars(self).items() if name.startswith("act_") and isinstance(action, QAction)
+        }
+        self._key_carriers: list[QAction] = []  # the hidden actions that hold the keys of the pairs, and the other kind of key of an action (D-378)
+        self._applied_keys: dict[str, tuple[str, ...]] = {}
         self.checking: MailChecking = MailChecking(
             backend, self.mail_state, self.report, self.prefs, self.messages, self.act_refresh, self.act_auto, self.pages, lambda: self._section, self,
         )
@@ -587,18 +595,22 @@ class MainWindow(QMainWindow):
         self.act_open = self._action("Open", once(self.open_selected), "Return", "document-open")
         self.act_columns = self._action("Message list…", self.edit_columns)
         self.columns.columns_action = self.act_columns
-        self.act_junk = self._action("Move to Junk", actions.junk_key, "Ctrl+J", "mail-mark-junk")  # one key does both, as the folder decides
-        self.act_not_junk = self._action(NOT_JUNK, lambda: actions.junk_selected(False), None, "mail-mark-notjunk")
+        self.act_junk = self._action("Move to Junk", lambda: actions.junk_selected(True), "Ctrl+J", "mail-mark-junk")
+        self.act_not_junk = self._action(NOT_JUNK, lambda: actions.junk_selected(False), "Ctrl+J", "mail-mark-notjunk")  # the same key as Move to Junk: a pair (D-378)
         self.act_cancel_snooze = self._action("Cancel snooze", actions.cancel_snooze_selected)
         self.act_not_junk.setEnabled(False)
         self.act_undo = self._action("Undo", lambda: self._shown_undo().undo(), "Ctrl+Z")  # of the section shown (D-368); the text says what it would undo; a text field keeps Ctrl+Z
         self.act_redo = self._action("Redo", lambda: self._shown_undo().redo(), "Ctrl+Y")
-        self.act_redo_other = self._action("Redo (second key)", lambda: self._shown_undo().redo(), "Ctrl+Shift+Z")  # the other usual key, not in the menu
-        for action in (self.act_undo, self.act_redo, self.act_redo_other):
+        self.act_redo.setShortcuts([QKeySequence("Ctrl+Y"), QKeySequence("Ctrl+Shift+Z")])  # the other usual key is its second key (D-378)
+        for action in (self.act_undo, self.act_redo):
             action.setEnabled(False)
         self.act_next_unread = self._action("Next unread message", lambda: messages.go_to_unread(1), "N")
         self.act_previous_unread = self._action("Previous unread message", lambda: messages.go_to_unread(-1), "P")
         self.act_archive = self._action("Archive", actions.archive_selected, "A", "archive-insert")
+        self.act_unarchive = self._action("Unarchive", actions.unarchive_selected, "A", "archive-extract")  # the same key as Archive: a pair (D-378)
+        self.act_unarchive.setVisible(False)  # shown instead of Archive when every selected message is archived (D-101)
+        self.act_archive.setIconText("Archive")  # on the toolbar button: the text without the key the menus show after it
+        self.act_unarchive.setIconText("Unarchive")
         self.act_mark_all_read = self._action("Mark all as read", actions.mark_folder_read, icon="mail-mark-read")
         self.act_empty_folder = self._action("Empty folder…", actions.empty_folder, icon="edit-clear")
         self.act_empty_folder.setEnabled(False)
@@ -622,7 +634,7 @@ class MainWindow(QMainWindow):
         self.act_toggle_folders.setCheckable(True)
         self.act_toggle_folders.setChecked(True)
         self.act_unread = self._action("Mark as unread", lambda: actions.mark_selected(seen=False), "Ctrl+U")
-        for action in (self.act_undo, self.act_redo, self.act_redo_other, self.act_read, self.act_unread, self.act_toggle_read, self.act_toggle_flag,
+        for action in (self.act_undo, self.act_redo, self.act_read, self.act_unread, self.act_toggle_read, self.act_toggle_flag,
                        self.act_new, self.act_reply, self.act_reply_all, self.act_forward, self.act_open, self.act_source, self.act_print):
             self.held_key.watch(action)  # told when a held key's repeat sets it off (D-266)
         self.act_flag = self._action("Flag", lambda: actions.mark_selected(flagged=True), icon="mail-mark-important")
@@ -730,6 +742,7 @@ class MainWindow(QMainWindow):
         self.tag_button.setMenu(self.tag_menu)
         self.toolbar.add_center(self.tag_button)
         self.toolbar.add_center(self.act_archive)
+        self.toolbar.add_center(self.act_unarchive)  # one of the two is shown (D-101)
         snooze_button = self.toolbar.add_center(self.act_snooze)
         self.snooze_menu = QMenu(self)
         self.snooze_menu.aboutToShow.connect(lambda: self.mail_actions.fill_snooze_menu(self.snooze_menu, self.act_cancel_snooze))
@@ -806,6 +819,7 @@ class MainWindow(QMainWindow):
         for action in (self.act_move_to, self.act_quick_move, self.act_copy_to, self.act_quick_copy):
             message_menu.addAction(action)
         message_menu.addAction(self.act_archive)
+        message_menu.addAction(self.act_unarchive)
         message_menu.addAction(self.act_snooze)
         message_menu.addAction(self.act_junk)
         message_menu.addAction(self.act_not_junk)
@@ -1140,17 +1154,27 @@ class MainWindow(QMainWindow):
         self.act_redo.setText(f"Redo {undoing.redo_label}" if undoing.redo_label else "Redo")
         self.act_undo.setEnabled(bool(undoing.undo_label) or undoing.busy)
         self.act_redo.setEnabled(bool(undoing.redo_label) or undoing.busy)  # pressed while busy it waits in turn, as Undo
-        self.act_redo_other.setEnabled(self.act_redo.isEnabled())
 
-    KEY_NAMES: dict[str, str] = {"undo": "Undo", "redo": "Redo", "not_junk": NOT_JUNK}  # their text says what they would do, or shows another
-    # action's key; Settings > Keyboard shows only the name
+    KEY_NAMES: dict[str, str] = {  # Settings > Keyboard shortcuts: what the person gives a key is never ambiguous (the owner, D-378)
+        "undo": "Undo", "redo": "Redo", "edit_scheduled": "Edit a scheduled message", "new_scheduled": "New scheduled message",
+        "new": "New message, appointment, contact or task", "open": "Open the message in its own window", "columns": "Message list layout and columns\u2026",
+        "toggle_folders": "Show or hide the folder list", "search": "Go to the search field", "section_mail": "Go to Mail",
+        "section_calendar": "Go to Calendar", "section_contacts": "Go to Contacts", "section_tasks": "Go to Tasks",
+        "not_junk": "Not junk (works in the Junk folder)", "unarchive": "Unarchive (works in the Archive folder)",
+        "cancel_snooze": "Cancel snooze (works in the Snoozed folder)",
+    }
+    PAIR_FOLDERS: dict[str, str] = {"junk": "junk", "archive": "archive", "snooze": "snoozed"}  # the folder in which the second of a pair acts
 
-    def _shortcut_registry(self) -> dict[str, tuple[str, str]]:
-        """Every action that can be given keys: its name, the text, and the standard keys."""
+    def _shortcut_registry(self) -> dict[str, tuple[str, tuple[str, ...]]]:
+        """Every action that can be given keys: the name Settings shows, and the standard keys."""
         return {
-            name[4:]: (self.KEY_NAMES.get(name[4:], action.text()), self._default_shortcuts.get(name, ""))
-            for name, action in vars(self).items() if name.startswith("act_") and isinstance(action, QAction)
+            name[4:]: (self.KEY_NAMES.get(name[4:], action.text().split("\t")[0].replace("&", "")), self._default_shortcuts.get(name, ()))
+            for name, action in vars(self).items() if name.startswith("act_") and isinstance(action, QAction) and name in self._default_shortcuts
         }
+
+    def applied_keys(self, name: str) -> tuple[str, ...]:
+        """The keys this action has now: its standard keys, or the person's own."""
+        return self._applied_keys.get(name, ())
 
     # --- sync conflicts -------------------------------------------------------------------------------------
 
@@ -1473,19 +1497,75 @@ class MainWindow(QMainWindow):
         self.composing.restyle()
 
     def _apply_shortcuts(self) -> None:
+        """Every action gets its keys (D-378). The keys of the three pairs are held by hidden actions: a key that both actions of a pair
+        have runs the one that fits the folder of the message, so one key never acts twice; the pair's own menu items only show it."""
         chosen = self.prefs.read().shortcuts
+        for carrier in self._key_carriers:
+            for widget in (self, self.list_view, self.reader):
+                widget.removeAction(carrier)
+            carrier.setShortcuts([])  # its keys go at once: it is deleted only when the program is back in its loop
+            carrier.deleteLater()
+        self._key_carriers = []
+        if not hasattr(self, "_pair_texts"):
+            self._pair_texts: dict[str, str] = {name: getattr(self, f"act_{name}").text() for pair in PAIRS for name in pair}  # getattr: the pairs' own actions
+        self._applied_keys = {
+            name[4:]: tuple(dict.fromkeys(normal(key) for key in chosen.get(name[4:], default) if key)) for name, default in self._default_shortcuts.items()
+        }
+        paired = {name for pair in PAIRS for name in pair}
         for name, action in vars(self).items():
-            if name.startswith("act_") and isinstance(action, QAction) and name in self._default_shortcuts:
-                action.setShortcut(QKeySequence(chosen.get(name[4:], self._default_shortcuts[name])))
-                self._scope_shortcut(action)
-        self._show_not_junk_key()
+            if not (name.startswith("act_") and isinstance(action, QAction) and name in self._default_shortcuts):
+                continue
+            keys = () if name[4:] in paired else self._applied_keys[name[4:]]
+            special = action in (self.act_toggle_flag, self.act_open, self.act_rename_folder)
+            first_kind = bool(keys) and self._is_letter(keys[0])
+            own = [key for key in keys if special or self._is_letter(key) == first_kind]
+            action.setShortcuts([QKeySequence(key) for key in own])
+            self._scope_shortcut(action)
+            self._carry([key for key in keys if key not in own], lambda checked=False, action=action: self._run_action(action))
+        for first, second in PAIRS:
+            ones, others = self._applied_keys[first], self._applied_keys[second]
+            self._carry([key for key in ones if key not in others], lambda checked=False, name=first: self._run_action(getattr(self, f"act_{name}")))  # getattr: a pair's own action
+            self._carry([key for key in others if key not in ones], lambda checked=False, name=second: self._run_action(getattr(self, f"act_{name}")))  # getattr: as above
+            self._carry([key for key in ones if key in others], lambda checked=False, pair=(first, second): self._run_pair(*pair))
+            for name in (first, second):
+                keys = self._applied_keys[name]
+                getattr(self, f"act_{name}").setText(f"{self._pair_texts[name]}\t{shown(keys[0])}" if keys else self._pair_texts[name])  # getattr: as above
 
-    def _show_not_junk_key(self) -> None:
-        """Not junk shows a key in the menus: its own when the person gave it one, else the junk key, which in Junk brings a message
-        back (one key does both). Only shown: the junk key stays the one action that has it, so the key never acts twice."""
-        own, junk = self.act_not_junk.shortcut(), self.act_junk.shortcut()
-        shown = "" if not own.isEmpty() or junk.isEmpty() else junk.toString(QKeySequence.SequenceFormat.NativeText)
-        self.act_not_junk.setText(f"{NOT_JUNK}\t{shown}" if shown else NOT_JUNK)
+    @staticmethod
+    def _is_letter(key: str) -> bool:
+        return len(key) == 1 and key.isalpha()
+
+    def _carry(self, keys: list[str], run: Callable[..., object]) -> None:
+        """Hidden actions that hold these keys and run this: letter keys act on the messages only (D-217), other keys in the whole window."""
+        for letters in (True, False):
+            group = [key for key in keys if self._is_letter(key) == letters]
+            if not group:
+                continue
+            carrier = QAction(self)
+            carrier.setShortcuts([QKeySequence(key) for key in group])
+            carrier.triggered.connect(run)
+            if letters:
+                carrier.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+                self.list_view.addAction(carrier)
+                self.reader.addAction(carrier)
+            else:
+                carrier.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
+                self.addAction(carrier)
+            self._key_carriers.append(carrier)
+
+    @staticmethod
+    def _run_action(action: QAction) -> None:
+        """As the action's own key would: nothing when it was greyed (no message selected, another section); a hidden action (Archive
+        while Unarchive is shown) still acts, and says when there is nothing for it to do."""
+        action.trigger()  # Qt ignores a trigger of an action that was disabled, not of one that is only hidden
+
+    def _run_pair(self, first: str, second: str) -> None:
+        """A key both actions of a pair have: the second where the message is in its folder (Not junk in Junk, Unarchive when every
+        selected message is archived, Cancel snooze in Snoozed), else the first (the owner, D-378)."""
+        state, row = self.mail_state, self.messages.current_row()
+        folder = self.PAIR_FOLDERS[first]
+        inside = state.all_archived(self.messages.each_selected()) if folder == "archive" else state.in_junk(row) if folder == "junk" else state.in_snoozed(row)
+        self._run_action(getattr(self, f"act_{second if inside else first}"))  # getattr: a pair's own action
 
     def _show_junk_items(self, menu: QMenu) -> None:
         """In Junk the Message menu shows Not junk only (Move to Junk would bring the message back there), as the right-click menu does."""
@@ -1500,8 +1580,7 @@ class MainWindow(QMainWindow):
         the selected messages: in the message list and in the reading pane (and everything in it) only; in the folder list a
         letter jumps to a folder, in a text field it is text. Open (Enter) only in the message list (in the reading pane Enter
         follows a link), Rename folder (F2) only in the folder list. Every other key works in the whole window."""
-        text = action.shortcut().toString()
-        letter = len(text) == 1 and text.isalpha()
+        letter = self._is_letter(action.shortcut().toString())
         messages = letter or action is self.act_toggle_flag
         folder_only = action is self.act_rename_folder
         list_only = action is self.act_open
@@ -1782,10 +1861,9 @@ class MainWindow(QMainWindow):
     def _show_archive_action(self, *_: object) -> None:
         """The Archive button, key and menu item are Unarchive when every selected message is archived, wherever they are shown (D-101)."""
         archived = self.mail_state.all_archived(self.messages.each_selected())  # stops at the first that is not archived
-        if self.act_archive.text() != (text := "Unarchive" if archived else "Archive"):  # only a real switch: a new icon always counts as a change and lays the toolbar out again (D-266)
-            self.act_archive.setText(text)
-            self.act_archive.setIconText(text)
-            self.act_archive.setIcon(theme_icon("archive-extract" if archived else "archive-insert"))
+        if self.act_unarchive.isVisible() != archived:  # only a real switch lays the toolbar out again (D-266)
+            self.act_archive.setVisible(not archived)
+            self.act_unarchive.setVisible(archived)  # two actions since D-378: their keys are held apart, so hiding one never takes a key away
 
     # --- the sections: mail, calendar, tasks, contacts ---------------------------------------------------------
 
@@ -1803,8 +1881,8 @@ class MainWindow(QMainWindow):
         self.move_button.setEnabled(selected)
 
     def _show_not_junk(self) -> None:
-        """Not junk can be clicked only where it acts: messages selected in the Junk folder or in Favorites > Junk (where the junk key
-        brings them back too), never in a view without an account or with nothing selected."""
+        """Not junk can be clicked only where it acts: messages selected in the Junk folder or in Favorites > Junk, never in a view
+        without an account or with nothing selected."""
         view = self.mail_state.view
         self.act_not_junk.setEnabled(self.mail_state.in_junk(self.messages.current_row()) and view.account is not None and self.messages.has_selection())
 
@@ -1965,6 +2043,7 @@ class MainWindow(QMainWindow):
         self.mail_actions.fill_move_menu()
         menu.addMenu(self.move_menu).setText("Move to")
         menu.addAction(self.act_archive)
+        menu.addAction(self.act_unarchive)
         menu.addAction(self.act_snooze)
         if state.in_snoozed(row):
             menu.addAction(self.act_cancel_snooze)

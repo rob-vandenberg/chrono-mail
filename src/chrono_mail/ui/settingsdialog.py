@@ -5,7 +5,7 @@ from functools import partial
 from typing import Literal, override
 
 from PySide6.QtCore import QModelIndex, QPersistentModelIndex, QRect, QSettings, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QKeySequence, QPainter, QPaintEvent, QPalette, QPen
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QPainter, QPaintEvent, QPalette, QPen
 from PySide6.QtWidgets import (
     QApplication,
     QFontComboBox,
@@ -14,7 +14,6 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QDialogButtonBox,
-    QKeySequenceEdit,
     QLabel,
     QListWidget,
     QListWidgetItem,
@@ -28,8 +27,6 @@ from PySide6.QtWidgets import (
     QStackedWidget,
     QStyledItemDelegate,
     QStyleOptionViewItem,
-    QTableWidget,
-    QTableWidgetItem,
     QWidget,
 )
 
@@ -45,7 +42,7 @@ from chrono_mail.engine.commands_folders import INDEX_RECONCILE, STORE_VERIFY, R
 from chrono_mail.ui import appearance, forms, prefs, scale
 from chrono_mail.ui.appearance import compose_family, compose_points
 from chrono_mail.ui.forms import part
-from chrono_mail.ui.keyfield import KeyField
+from chrono_mail.ui.keycapture import ShortcutList
 from chrono_mail.ui.prefs import Preferences, StartupView, read_preferences, save_preferences
 from chrono_mail.ui.scale import wpx
 from chrono_mail.ui.calendarlayout import UPCOMING_LIMITS, WEEKS_LIMITS
@@ -68,9 +65,11 @@ from chrono_mail.ui.colours import is_dark, red
 from chrono_mail.core.words import counted
 
 # --- Version ------------------------------------------------------------
-__version__ = "settingsdialog.py 4.6.652"
+__version__ = "settingsdialog.py 5.1.678"
 
 # --- Version history ----------------------------------------------------
+# v5.1.678: Settings > Keyboard shortcuts: each action with its keys, [x] and [+], Press the new key, Restore defaults beside OK and
+#           Cancel on that page only; a key another action has is reassigned when the person says OK (the owner, D-378)
 # v4.6.652: Appearance > Sizes: Calendar, Contacts and Tasks below Message list, tried at once (view_scale_tried), Cancel puts them back (D-367)
 # v4.6.635: A Default font that is not installed shows its name with "(not installed)" and stays the choice at OK (D-354)
 # v4.5.626: Settings > Templates and Signatures after Writing: the signatures, kept at OK (B-24, D-358); the page list is as wide as its
@@ -191,6 +190,7 @@ def _fill_combo(box: QComboBox, choices: tuple[tuple[str, str], ...], current: s
 
 
 SIDEBAR_EXTRA_POINTS: float = 2.0  # the page list: the desktop's font size plus this, times the size factor of the interface
+KEYBOARD_PAGE: str = "Keyboard shortcuts"
 SIDEBAR_WIDTH: int = 190  # the page list's width, unless its longest title needs more
 SIDEBAR_TEXT_ROOM: int = 16  # room beside the longest title (the rows' own margins)
 SIDEBAR_ROW_EXTRA_POINTS: float = 2.0  # and its rows this much higher than the text needs (half above, half below)
@@ -283,7 +283,7 @@ class SettingsContext:
     settings (accounts, tags, Favorites and the folder list's choices) and what it may offer."""
 
     tray_available: bool = True  # the desktop can show a tray icon
-    shortcut_actions: dict[str, tuple[str, str]] = field(default_factory=dict[str, tuple[str, str]])  # action id -> (label, standard keys)
+    shortcut_actions: dict[str, tuple[str, tuple[str, ...]]] = field(default_factory=dict[str, tuple[str, tuple[str, ...]]])  # action id -> (name, standard keys)
     accounts: tuple[AccountSummary, ...] = ()  # the mail accounts, for the rules
     folders: Callable[[], list[str]] = _no_folders  # the folders a rule may name
     current_folder: Callable[[], tuple[str, str] | None] = _no_current_folder  # the folder open in the window (account, path), for Run rules
@@ -340,7 +340,7 @@ class SettingsDialog(QDialog):
         self._chosen: Preferences = read_preferences(settings)  # the settings as they are when the window opens (R-12)
         self._columns: tuple[str, ...] = known.columns or DEFAULT_COLUMNS  # the open folder's (B-16)
         self._column_choices: PickerSetup = known.column_choices
-        self._shortcut_actions: dict[str, tuple[str, str]] = dict(known.shortcut_actions)
+        self._shortcut_actions: dict[str, tuple[str, tuple[str, ...]]] = dict(known.shortcut_actions)
         self.setWindowTitle("Settings")
         self.setMinimumSize(wpx(MINIMUM_WIDTH), wpx(MINIMUM_HEIGHT))
         self.form: QWidget = forms.fill(self, "settings")  # the page list, the place of the pages, the status line and OK and Cancel (D-276)
@@ -385,10 +385,14 @@ class SettingsDialog(QDialog):
         self._add_page("Scheduled messages", self.scheduled_panel)
         self._add_page("Operations window", self._operations_page())
         self._add_page("Security and storage", self._security_page())
-        self._add_page("Keyboard", self._keyboard_page())
+        self._add_page(KEYBOARD_PAGE, self._keyboard_page())
+        self.restore_defaults_button: QPushButton = buttons.addButton("Restore defaults", QDialogButtonBox.ButtonRole.ResetRole)  # bottom left, the owner
+        self.restore_defaults_button.clicked.connect(self.shortcut_list.restore_defaults)
+        self.pages.currentChanged.connect(self._show_restore_defaults)
         self._fit_sidebar_width()
         self.sidebar.currentRowChanged.connect(self.pages.setCurrentIndex)
         self.sidebar.setCurrentRow(0)
+        self._show_restore_defaults()
         self.setMinimumSize(self._smallest(scale.windows()))
         self.reload()
         restore_geometry(self, settings, "settings_geometry")
@@ -913,44 +917,17 @@ class SettingsDialog(QDialog):
         self._backend.ask(ACCOUNT_LIST, NoParameters(), listed, lambda error: finished(), owner=self)
 
     def _keyboard_page(self) -> QWidget:
-        page = forms.load("settings_keyboard", self)
-        self.shortcut_table = part(page, QTableWidget, "shortcutTable")
-        self.shortcut_table.setRowCount(len(self._shortcut_actions))
-        self.shortcut_table.setColumnWidth(0, 300)
-        self.shortcut_edits: dict[str, QKeySequenceEdit] = {}
-        chosen = dict(self._chosen.shortcuts)
-        for row, (action_id, (label, default)) in enumerate(sorted(self._shortcut_actions.items(), key=lambda item: item[1][0].lower())):
-            item = QTableWidgetItem(label.replace("&", ""))
-            item.setFlags(Qt.ItemFlag.ItemIsEnabled)
-            item.setData(Qt.ItemDataRole.UserRole, action_id)
-            self.shortcut_table.setItem(row, 0, item)
-            edit = KeyField(QKeySequence(chosen.get(action_id, default)), self.shortcut_table)  # a ✕ in it, Backspace and Delete clear it
-            self.shortcut_table.setCellWidget(row, 1, edit)
-            self.shortcut_edits[action_id] = edit
-        self.shortcut_note = part(page, QLabel, "shortcutNote")
-        self.reset_keys_button = part(page, QPushButton, "resetKeysButton")
-        previous: QWidget = self.shortcut_table  # Tab goes through the key fields, made after the form, before Standard keys
-        for edit in self.shortcut_edits.values():
-            QWidget.setTabOrder(previous, edit)
-            previous = edit
-        QWidget.setTabOrder(previous, self.reset_keys_button)
-        self.reset_keys_button.clicked.connect(self._reset_keys)
+        page = forms.load("settings_keyboard", self, {"shortcutList": lambda parent: ShortcutList(self._shortcut_actions, self._chosen.shortcuts, parent)})
+        self.shortcut_list: ShortcutList = part(page, ShortcutList, "shortcutList")
+        self._keyboard: QWidget = page
         return page
 
-    def _reset_keys(self) -> None:
-        for action_id, edit in self.shortcut_edits.items():
-            edit.setKeySequence(QKeySequence(self._shortcut_actions[action_id][1]))
+    def _show_restore_defaults(self, *_: object) -> None:
+        """Restore defaults is shown only on Keyboard shortcuts, and puts back only the keys."""
+        self.restore_defaults_button.setVisible(self.pages.currentWidget() is self._keyboard)
 
-    def shortcut_values(self) -> dict[str, str]:
-        return {action_id: edit.keySequence().toString() for action_id, edit in self.shortcut_edits.items()}
-
-    def shortcut_conflicts(self) -> list[str]:
-        """Keys given to more than one action."""
-        used: dict[str, list[str]] = {}
-        for action_id, keys in self.shortcut_values().items():
-            if keys:
-                used.setdefault(keys, []).append(self._shortcut_actions[action_id][0].replace("&", ""))
-        return [f"{keys}: {', '.join(names)}" for keys, names in used.items() if len(names) > 1]
+    def shortcut_values(self) -> dict[str, tuple[str, ...]]:
+        return self.shortcut_list.values()
 
     # --- accounts -----------------------------------------------------------------------------------------
 
@@ -1070,7 +1047,7 @@ class SettingsDialog(QDialog):
             reply_quote=str(self.reply_quote_box.currentData()), autosave_seconds=self.autosave.value(), warn_no_subject=self.warn_no_subject.isChecked(), sent_from_line=self.signatures_panel.sent_from.isChecked(),
             compose_font_family=self._chosen_font_family(), compose_font_points=self._chosen_font_points(),
             startup=StartupView.parse(str(self.startup_box.currentData() or "")),
-            shortcuts={action_id: keys for action_id, keys in self.shortcut_values().items() if keys != self._shortcut_actions[action_id][1]},
+            shortcuts=self.shortcut_list.changed_values(),
             calendar_upcoming_days=self.upcoming_days.value(), calendar_custom_weeks=self.custom_weeks.value(),
             calendar_week_numbers=self.week_numbers.isChecked(), calendar_short_as_half_hour=self.short_as_half_hour.isChecked(),
             calendar_dim_past=self.dim_past.isChecked(), calendar_week_start=str(self.week_start.currentData()),
@@ -1095,11 +1072,6 @@ class SettingsDialog(QDialog):
 
     @override
     def accept(self) -> None:
-        conflicts = self.shortcut_conflicts()
-        if conflicts:
-            self.show_page("Keyboard")
-            self.shortcut_note.setText(f"<span style='color:{red()}'>The same keys are used twice: " + "; ".join(conflicts) + "</span>")
-            return
         if self._saving_tags or self._saving_autostart or self._saving_signatures:
             return  # OK was pressed again while the tags, the start at login or the signatures are being saved
         wanted = self.autostart_wanted()
