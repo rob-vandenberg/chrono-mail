@@ -8,3 +8,6 @@ backup/
 backups/
 build/
 dist/
+# made from art/chrono-mail.svg at every build (G-51); kept on disk, never in git
+src/chrono_mail/ui/resources/chrono-mail.svg
+src/chrono_mail/ui/resources/chrono-mail.ico

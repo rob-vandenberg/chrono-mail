@@ -1,6 +1,7 @@
 # --- Version ------------------------------------------------------------
-# build_windows.ps1 5.0.670
+# build_windows.ps1 5.1.677
 # --- Version history ----------------------------------------------------
+# v5.1.677: The application icon is art/chrono-mail.svg (G-51): the program's copy and the Windows icon are made from it at every build
 # v5.0.670: the setup is named chrono-mail-<version>-x64-setup.exe
 # v4.2.435: the setup is named chrono-mail_<version>_x64_setup.exe
 # v2.4.322: The AES code of pycryptodomex (Cryptodome), which pyzipper uses for a protected backup (D-244)
@@ -27,6 +28,20 @@ py -3.14 -m venv $Venv
 & "$Venv\Scripts\python.exe" -m pip install --quiet --upgrade pip
 # Nuitka 4.3 corrupts compiled inner functions with PySide6 and Python 3.14 (startup crash, Nuitka issue 4081); 4.2.2 is
 # the last good version. Move on to a newer one only after checking that the issue is fixed.
+# The application icon is art\chrono-mail.svg (G-51): the program's copy and the Windows icon are made from it here, before the
+# program is installed into the build folder, so the program carries both. PySide6 comes first: the icon maker draws with it.
+$Resources = "$Root\src\chrono_mail\ui\resources"
+$Icon = "$Resources\chrono-mail.ico"
+Copy-Item -Force "$Root\art\chrono-mail.svg" "$Resources\chrono-mail.svg"
+$PySide = (Select-String -Path "$Root\pyproject.toml" -Pattern '"(PySide6[^"]*)"').Matches[0].Groups[1].Value
+& "$Venv\Scripts\python.exe" -m pip install --quiet $PySide
+if ($LASTEXITCODE -ne 0) { throw "pip install of $PySide failed" }
+$env:QT_QPA_PLATFORM = "offscreen"
+& "$Venv\Scripts\python.exe" "$Root\packaging\make_windows_icon.py" "$Root\art\chrono-mail.svg" $Icon
+$IconResult = $LASTEXITCODE
+Remove-Item Env:\QT_QPA_PLATFORM
+if ($IconResult -ne 0 -or -not (Test-Path $Icon)) { throw "the Windows icon could not be made from art\chrono-mail.svg" }
+
 & "$Venv\Scripts\python.exe" -m pip install --quiet $Root nuitka==4.2.2 ordered-set zstandard
 if ($LASTEXITCODE -ne 0) { throw "pip install failed" }
 
@@ -48,7 +63,7 @@ if ($LASTEXITCODE -ne 0) { throw "pip install failed" }
     --include-package-data=publicsuffixlist:public_suffix_list.dat `
     --include-package=Cryptodome `
     --windows-console-mode=disable `
-    --windows-icon-from-ico="$Root\src\chrono_mail\ui\resources\chrono-mail.ico" `
+    --windows-icon-from-ico="$Icon" `
     --product-name="Chrono Mail" `
     --company-name="Chrono Mail" `
     --file-description="Chrono Mail e-mail client" `

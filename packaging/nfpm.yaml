@@ -1,6 +1,7 @@
 # --- Version ------------------------------------------------------------
-# nfpm.yaml 2.3.318
+# nfpm.yaml 5.1.677
 # --- Version history ----------------------------------------------------
+# v5.1.677: The desktop icon is installed from art/chrono-mail.svg (G-51)
 # v2.3.318: The app information (chrono-mail.metainfo.xml), so that software centres list Chrono Mail as installed, with Uninstall
 # v0.5.127: Initial: the .deb and .rpm of Chrono Mail, made by packaging/package_linux.sh
 #
@@ -32,7 +33,7 @@ contents:
     dst: /usr/share/applications/chrono-mail.desktop
   - src: packaging/chrono-mail.metainfo.xml
     dst: /usr/share/metainfo/io.github.rob_vandenberg.chrono_mail.metainfo.xml
-  - src: src/chrono_mail/ui/resources/chrono-mail.svg
+  - src: art/chrono-mail.svg
     dst: /usr/share/icons/hicolor/scalable/apps/chrono-mail.svg
   - src: LICENSE
     dst: /usr/share/doc/chrono-mail/LICENSE

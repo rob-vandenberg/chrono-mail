@@ -9,9 +9,10 @@ from PySide6.QtGui import QBrush, QColor, QGuiApplication, QIcon, QIconEngine, Q
 from PySide6.QtSvg import QSvgRenderer
 
 # --- Version ------------------------------------------------------------
-__version__ = "icons.py 4.6.643"
+__version__ = "icons.py 5.1.677"
 
 # --- Version history ----------------------------------------------------
+# v5.1.677: The application icon is art/chrono-mail.svg (G-51): from the source the program takes it itself; installed, the copies every build makes from it
 # v4.6.643: smile_icon: the smiley of the message editor's bar, drawn in the colour of text (D-363)
 # v4.4.586: The icon of Favorites > All messages (D-334)
 # v4.4.504: place_icon: a pin, the place of a meeting on the invitation card (D-310), drawn in the colour of text
@@ -32,6 +33,8 @@ __version__ = "icons.py 4.6.643"
 # v0.0.14: Initial icons: the application icon and the theme icons of the folder tree
 
 RESOURCES: Path = Path(__file__).resolve().parent / "resources"
+# The application icon (G-51): art/chrono-mail.svg when run from the source; installed, the copies every build makes from it.
+ART_ICON: Path = Path(__file__).resolve().parents[3] / "art" / "chrono-mail.svg"
 
 # Names from the freedesktop icon naming specification, best match first. The pictures are the program's own copy
 # of the Breeze icons (resources/icons, LGPL, see LICENSE-breeze.txt), the same on every platform.
@@ -270,7 +273,12 @@ def folder_icon(kind: str) -> QIcon:
 
 
 def application_icon() -> QIcon:
-    """The icon of Chrono Mail (an envelope with a clock), from the file shipped with the program: the .ico on Windows, the SVG elsewhere."""
+    """The icon of Chrono Mail (an envelope with a clock). From the source: art/chrono-mail.svg itself. Installed: the copies the
+    build made from it, the .ico on Windows, the SVG elsewhere (G-51)."""
+    if ART_ICON.is_file():
+        icon = QIcon(str(ART_ICON))
+        if not icon.isNull():
+            return icon
     windows = RESOURCES / "chrono-mail.ico"
     icon = QIcon(str(windows)) if sys.platform == "win32" and windows.exists() else QIcon()
     if icon.isNull():
