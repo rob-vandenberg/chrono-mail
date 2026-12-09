@@ -27,9 +27,11 @@ from chrono_mail.ui.plainboxes import plain_tip
 from chrono_mail.ui.tagchips import TagColourBook
 
 # --- Version ------------------------------------------------------------
-__version__ = "messagelist.py 4.4.585"
+__version__ = "messagelist.py 5.1.679"
 
 # --- Version history ----------------------------------------------------
+# v5.1.679: Undo brings back a message that was read already when Mark as read took it out of Unread: no read mark came for it, so it
+#           waited with those still to leave and was never brought back (D-282)
 # v4.4.585: Comments: tags are a block below the folder list, no entries in it (D-334)
 # v4.4.563: the headings know the local day they were counted for: a new day, or an answer counted on another day, asks them again in place;
 #           after midnight the list looks as after a restart: no day heading folded; a failed ask stays silent and the next look asks again
@@ -1453,6 +1455,8 @@ class MessageListModel(QAbstractTableModel):
                 del self._brought_back[key]
             self._take_out_runs(keys)
             return
+        for key in [key for key in self._leave_on_read if split_key(key)[1] in wanted and key not in self._order]:
+            self._read_out[key] = self._leave_on_read.pop(key)  # read already: it left at the key press, and no read mark ever came for it
         for key in [key for key in self._read_out if split_key(key)[1] in wanted]:
             self._come_back(key, None)
 

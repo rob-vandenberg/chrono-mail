@@ -53,6 +53,7 @@ from chrono_mail.ui.restorekeydialog import RestoreKeyDialog, worth_telling
 from chrono_mail.ui.scale import px
 from chrono_mail.ui.searchfilters import ListFilters, MailSearch
 from chrono_mail.ui.keycapture import PAIRS, normal, shown
+from chrono_mail.ui.startjobs import StartJobs
 from chrono_mail.ui.sections import CALENDAR, CONTACTS, MAIL, SECTIONS, TASKS, SectionBar
 from chrono_mail.ui.settingsdialog import SettingsContext, SettingsDialog
 from chrono_mail.ui.splitter import PaneSplitter, SideSplitter
@@ -64,9 +65,6 @@ from chrono_mail.ui.tagging import tag_icon
 from chrono_mail.ui.tasksview import TasksPage
 from chrono_mail.ui.tagoverview import Openers, TagOverviewWindow
 from chrono_mail.ui.tagfilter import TagFilter, tags_shown_key
-from chrono_mail.engine.commands_colourtags import EVENT_COLOURS_TO_TAGS, ColoursToTags
-from chrono_mail.engine.commands_pim import PIM_PURGE_DELETED, PurgeResult
-from chrono_mail.engine.commands_signatures import SNIPPET_TAKE_OLD, TakeOldParameters, TakenSignatures
 from chrono_mail.ui.toolbar import ToolbarRow, WindowToolbar
 from chrono_mail.ui.sendnotices import SendNotices
 from chrono_mail.ui.tray import TrayController
@@ -76,9 +74,11 @@ from chrono_mail.ui.windowstate import restore_geometry, save_geometry
 from chrono_mail.core.words import counted
 
 # --- Version ------------------------------------------------------------
-__version__ = "mainwindow.py 5.1.678"
+__version__ = "mainwindow.py 5.1.679"
 
 # --- Version history ----------------------------------------------------
+# v5.1.679: the start-up jobs live in their parts (startjobs.py, composing.py): the window asks the engine only about the key and the
+#           accounts again (D-221); Tab goes down the left column first: the folder list, then the Tags block (the owner)
 # v5.1.678: several keys per action; Move to Junk and Not junk, Archive and Unarchive (two actions now), Snooze and Cancel snooze
 #           may share a key, and then the folder of the message decides; Redo's second key is its own; clear names for Settings
 #           > Keyboard shortcuts (the owner, D-378)
@@ -493,6 +493,7 @@ class MainWindow(QMainWindow):
             QWidget.setTabOrder(first, then)  # the Tab key goes as the person reads the window: folders, messages, Sorted by, Filter
         self.mail_actions = MessageActions(backend, state, self.report, self.messages, self.undoing, self)
         self.composing = Composing(backend, state, self.report, self.prefs, self.messages, self)
+        self.start_jobs = StartJobs(backend, self.report, self)  # the work of every start that is not the mail (D-221)
         self.columns = MessageColumns(self.messages, state, self.prefs, memory, self)
         self.splitter = PaneSplitter(Qt.Orientation.Horizontal, self)
         self.content_splitter = PaneSplitter(Qt.Orientation.Horizontal, self)  # the list and the reading pane, side by side or one above the other
@@ -509,6 +510,8 @@ class MainWindow(QMainWindow):
         self.mail_tags = TagFilter(self.tags.book, self)  # Mail's Tags block below the folder list: the filter Tagged with of what the list shows (D-334)
         self.mail_side = SideSplitter("mail_side_splitter", self.settings, self.tree, self.mail_tags, self)  # its own place (D-330)
         self.mail_tags.setVisible(self.prefs.read().show_tags)  # Settings > Sidebar > Mail's Tags tick
+        QWidget.setTabOrder(self.tree, self.mail_tags.list)  # down the left column first: the folders, then the Tags block, then the
+        QWidget.setTabOrder(self.mail_tags.list, self.list_view)  # messages (the owner: the Tab order is very important to get right)
         self.side_stack.addWidget(self.mail_side)
         self.content_stack = QStackedWidget(self)
         self.content_stack.addWidget(self.content_splitter)
@@ -1615,54 +1618,15 @@ class MainWindow(QMainWindow):
             self.reload_accounts(select_saved=True, then=check)
             self.checking.learn_existing_junk()  # once per place where mail is kept (D-238)
             self.checking.label_wallet()  # readable labels for the wallet's entries (B-23)
-            self._colours_to_tags()  # once per account: appointment colours become tags (D-329)
-            self._purge_deleted()  # what was deleted over 30 days ago is erased (D-072)
-            self._take_old_signatures()  # once: each account's old signature joins the library (B-24, D-358)
+            self.start_jobs.colours_to_tags()  # once per account: appointment colours become tags (D-329)
+            self.start_jobs.purge_deleted()  # what was deleted over 30 days ago is erased (D-072)
+            self.composing.take_old_signatures()  # once: each account's old signature joins the library (B-24, D-358)
             self._started = True
             for path in self._files_waiting:
                 self.open_calendar_file(path)
             self._files_waiting.clear()
 
         self.checking.move_profile_wallet(moved)
-
-    def _colours_to_tags(self) -> None:
-        """Every appointment colour in use becomes a tag of the same name and colour (D-329); the appointments follow their facts. An appointment
-        that could not be changed now is tried again at the next start, without a word: its colour still shows meanwhile."""
-
-        def done(result: ColoursToTags) -> None:
-            if result.appointments:
-                self.report.show(f"The colours of {counted(result.appointments, 'appointment')} are now tags")
-
-        self.backend.ask(EVENT_COLOURS_TO_TAGS, NoParameters(), done, lambda error: None, owner=self)
-
-    def _take_old_signatures(self) -> None:
-        """Each account's old plain-text signature becomes a text of Settings > Templates and Signatures and that account's signature for
-        new mail, replies and forwards, before or after the quoted text as Settings > Writing placed replies (B-24, D-358). A word only
-        when it happened."""
-
-        def done(result: TakenSignatures) -> None:
-            self.composing.load_library()  # New's menu, with the signatures just moved
-            if result.names:
-                self.report.show(f"Your signatures are now in Settings > Templates and Signatures: {', '.join(result.names)}")
-
-        def failed(error: ChronoMailError) -> None:
-            self.composing.load_library()
-            self.report.show(f"The signatures of the accounts could not be moved yet: {error}; it is tried again at the next start")
-
-        below = self.prefs.read().reply_quote == "below"
-        self.backend.ask(SNIPPET_TAKE_OLD, TakeOldParameters(below), done, failed, owner=self)
-
-    def _purge_deleted(self) -> None:
-        """Erase the appointments, contacts and tasks deleted more than 30 days ago (D-072), in the background; a word only when it could not."""
-
-        def done(result: PurgeResult) -> None:
-            if result.failed:
-                self.report.show(f"Items deleted long ago are kept a while longer in {', '.join(result.failed)}; they are erased at a later start")
-
-        def failed(error: ChronoMailError) -> None:
-            self.report.show("Items deleted long ago are kept a while longer; they are erased at a later start")
-
-        self.backend.ask(PIM_PURGE_DELETED, NoParameters(), done, failed, owner=self)
 
     def _with_key(self, then: Callable[[], None]) -> None:
         """Continue when the encryption key can be read; otherwise ask for it first."""

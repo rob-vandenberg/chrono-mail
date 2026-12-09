@@ -15,7 +15,7 @@ from chrono_mail.engine.commands_mail import MESSAGE_COMPOSE, ComposeParameters,
 from chrono_mail.engine.commands_outbox import MAIL_CANCEL_SEND, CancelSendResult, OutboxMessageParameters, SentAlready
 from chrono_mail.engine.commands_schedule import MAIL_SCHEDULED, AccountOptional, ScheduledInfo
 from chrono_mail.engine.compose import ComposeKind
-from chrono_mail.engine.commands_signatures import SNIPPET_ALL, NoParameters as SnippetNoParameters, SnippetText
+from chrono_mail.engine.commands_signatures import SNIPPET_ALL, SNIPPET_TAKE_OLD, NoParameters as SnippetNoParameters, SnippetText, TakeOldParameters, TakenSignatures
 from chrono_mail.ui import appearance, prefs, scale, theme
 from chrono_mail.ui.backend import alive, Backend
 from chrono_mail.ui.columns import OUTBOX_FOLDER_PATH, SCHEDULED_FOLDER_PATH
@@ -27,9 +27,10 @@ from chrono_mail.ui.scheduledpanel import ScheduledPanel
 from chrono_mail.ui.statusreport import StatusReport
 
 # --- Version ------------------------------------------------------------
-__version__ = "composing.py 4.5.628"
+__version__ = "composing.py 5.1.679"
 
 # --- Version history ----------------------------------------------------
+# v5.1.679: take_old_signatures: the old signatures join the library at the start, here instead of in the main window (D-221)
 # v4.5.628: A text that cannot be read is left out of New's menu (D-358)
 # v4.5.626: New's menu lists the templates and signatures to start a new message from; "Sent from Chrono Mail" passed on (B-24, D-358)
 # v4.4.623: The composer writes in Settings > Writing > Default font and sends it with the message (D-354)
@@ -92,6 +93,23 @@ class Composing(QObject):
 
         self._library_error = ""
         self._backend.ask(SNIPPET_ALL, SnippetNoParameters(), arrived, failed, owner=self)
+
+    def take_old_signatures(self) -> None:
+        """Each account's old plain-text signature becomes a text of Settings > Templates and Signatures and that account's signature for
+        new mail, replies and forwards, before or after the quoted text as Settings > Writing placed replies (B-24, D-358). A word only
+        when it happened."""
+
+        def done(result: TakenSignatures) -> None:
+            self.load_library()  # New's menu, with the signatures just moved
+            if result.names:
+                self._status.show(f"Your signatures are now in Settings > Templates and Signatures: {', '.join(result.names)}")
+
+        def failed(error: ChronoMailError) -> None:
+            self.load_library()
+            self._status.show(f"The signatures of the accounts could not be moved yet: {error}; it is tried again at the next start")
+
+        below = self._prefs.read().reply_quote == "below"
+        self._backend.ask(SNIPPET_TAKE_OLD, TakeOldParameters(below), done, failed, owner=self)
 
     def _fill_template_menu(self) -> None:
         """New's menu: every text of the library, to start a new message from (B-24, D-358)."""

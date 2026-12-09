@@ -11,15 +11,19 @@ from PySide6.QtWidgets import (
     QDialog, QDialogButtonBox, QGridLayout, QLabel, QMessageBox, QScrollArea, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
 )
 
+from chrono_mail.ui.scale import wpx
+
 # --- Version ------------------------------------------------------------
-__version__ = "keycapture.py 5.1.678"
+__version__ = "keycapture.py 5.1.679"
 
 # --- Version history ----------------------------------------------------
+# v5.1.679: a gap of KEY_GAP between the keys and their [x] and [+] buttons (the owner's mockup)
 # v5.1.678: Initial: the Keyboard shortcuts list, its pairs and the Press the new key window (the owner, D-378)
 
 PAIRS: tuple[tuple[str, str], ...] = (("junk", "not_junk"), ("archive", "unarchive"), ("snooze", "cancel_snooze"))  # to a folder, and back (the owner)
 ESCAPE_TEXT: str = "Cancel, close a window"  # the first line, greyed: Esc is never a key of an action, it ends the Press the new key window
 NO_KEY: str = "no key"
+KEY_GAP: int = 30  # from the widest key to the [x] and [+] buttons, at the standard size (the owner's mockup)
 MODIFIER_KEYS: frozenset[Qt.Key] = frozenset({
     Qt.Key.Key_Shift, Qt.Key.Key_Control, Qt.Key.Key_Alt, Qt.Key.Key_AltGr, Qt.Key.Key_Meta, Qt.Key.Key_Super_L, Qt.Key.Key_Super_R,
     Qt.Key.Key_Hyper_L, Qt.Key.Key_Hyper_R, Qt.Key.Key_CapsLock, Qt.Key.Key_NumLock, Qt.Key.Key_ScrollLock, Qt.Key.Key_unknown,
@@ -168,9 +172,11 @@ class ShortcutList(QScrollArea):
         content = QWidget(self)
         grid = QGridLayout(content)
         grid.setColumnStretch(0, 1)
+        gap = max(0, wpx(KEY_GAP) - max(0, grid.horizontalSpacing()))  # the key to its [x] or [+]: KEY_GAP in all, with the layout's own spacing
         self.add_buttons = {}
         self.remove_buttons = {}
         escape = (QLabel(ESCAPE_TEXT, content), QLabel(shown("Esc"), content))
+        escape[1].setContentsMargins(0, 0, gap, 0)
         for column, part in enumerate(escape):
             part.setEnabled(False)  # greyed: it cannot be changed
             grid.addWidget(part, 0, column)
@@ -180,11 +186,14 @@ class ShortcutList(QScrollArea):
             keys = self.keys[name]
             if not keys:
                 empty = QLabel(NO_KEY, content)
+                empty.setContentsMargins(0, 0, gap, 0)
                 empty.setEnabled(False)
                 grid.addWidget(empty, line, 1)
             self.remove_buttons[name] = []
             for position, key in enumerate(keys):
-                grid.addWidget(QLabel(shown(key), content), line + position, 1)
+                shown_key = QLabel(shown(key), content)
+                shown_key.setContentsMargins(0, 0, gap, 0)
+                grid.addWidget(shown_key, line + position, 1)
                 remove = self._button("×", "Remove this key", content, lambda checked=False, name=name, position=position: self.remove_key(name, position))
                 grid.addWidget(remove, line + position, 2)
                 self.remove_buttons[name].append(remove)
