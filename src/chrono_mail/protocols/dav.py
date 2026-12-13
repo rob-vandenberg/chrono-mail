@@ -19,9 +19,10 @@ from chrono_mail.protocols.tls import NAME_NOT_FOUND, context_for, failure
 from chrono_mail.core.words import digits
 
 # --- Version ------------------------------------------------------------
-__version__ = "dav.py 4.8.665"
+__version__ = "dav.py 5.1.680"
 
 # --- Version history ----------------------------------------------------
+# v5.1.680: homes asks a well-known address only for a kind of folder the client keeps and has not found yet (D-379)
 # v4.8.665: DavClient(refused=): a certificate refused for good is never connected to (the owner, Q155, D-299)
 # v4.7.659: the connection's socket hook holds its client weakly: a client dropped without closing lets its connection go at once, never only at
 #           Python's clean-up (tests/test_hangup.py found connections still held after other tests)
@@ -479,8 +480,14 @@ class DavClient:
         calendar_home = address_home = ""
         tried: set[str] = set()
         starts = [self.base_path, "/.well-known/caldav", "/.well-known/carddav"]
+        wants_calendars = not self._kinds or bool(self._kinds & {"events", "tasks"})
+        wants_contacts = not self._kinds or "contacts" in self._kinds
         for start in starts:
             if start in tried:
+                continue
+            if start != self.base_path and start == "/.well-known/caldav" and (calendar_home or not wants_calendars):
+                continue  # found already, or not kept: never asked (Google answers it with a 404 and a reset that can beat the answer, D-379)
+            if start != self.base_path and start == "/.well-known/carddav" and (address_home or not wants_contacts):
                 continue
             tried.add(start)
             try:

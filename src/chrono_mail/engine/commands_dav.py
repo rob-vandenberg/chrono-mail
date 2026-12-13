@@ -24,9 +24,10 @@ from chrono_mail.protocols.tls import inspect_certificate, valid_fingerprint
 from chrono_mail.sync.davsync import forget_collection, matching_collection, sync_dav, unsent_changes
 
 # --- Version ------------------------------------------------------------
-__version__ = "commands_dav.py 4.8.666"
+__version__ = "commands_dav.py 5.1.680"
 
 # --- Version history ----------------------------------------------------
+# v5.1.680: a server error of one account is its own result (_sync_or_name): the accounts after it still synchronise, and only it shows the error (D-379)
 # v4.8.666: a certificate the person refused for good skips the account (skipped), never an error (D-299)
 # v4.8.665: the calendar server's client never connects to a certificate refused for good; account.add-dav keeps one refused in the
 #           window of the new account (refused) (the owner, Q155, D-299)
@@ -286,7 +287,8 @@ def _record_google_name(engine: Engine, account_id: str, access: str) -> bool:
 
 
 def _sync_or_name(engine: Engine, settings: AccountSettings, receive_only: bool = False) -> DavSyncSummary:
-    """One account's synchronisation; a certificate that could not be verified stops only this account and names its server (D-299)."""
+    """One account's synchronisation; a certificate that could not be verified stops only this account and names its server (D-299); any other
+    server error is this account's own result and stops no other account (D-379)."""
     try:
         return _sync_account(engine, settings, receive_only)
     except CertificateError as error:
@@ -294,6 +296,8 @@ def _sync_or_name(engine: Engine, settings: AccountSettings, receive_only: bool 
         if error.trouble.refused:
             return DavSyncSummary(account_id, 0, 0, 0, 0, 0, 0, 0, (), skipped=str(error))
         return DavSyncSummary(account_id, 0, 0, 0, 0, 0, 0, 0, (str(error),), certificate=replace(error.trouble, account=account_id))
+    except ProtocolError as error:  # no connection, a reset, a refusal, a sign-in that ended: this account's own error; the others still run (D-379)
+        return DavSyncSummary(settings.account.account_id, 0, 0, 0, 0, 0, 0, 0, (str(error),))
 
 
 def _state_path(engine: Engine, account_id: str) -> Path:
