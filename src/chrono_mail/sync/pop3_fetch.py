@@ -12,9 +12,10 @@ from chrono_mail.sync.announce import SILENT, Announcer
 from chrono_mail.sync.pop3_state import DownloadRecord, Pop3State
 
 # --- Version ------------------------------------------------------------
-__version__ = "pop3_fetch.py 4.8.668"
+__version__ = "pop3_fetch.py 5.1.681"
 
 # --- Version history ----------------------------------------------------
+# v5.1.681: a message larger than the limit is kept cut off, marked, and its server copy is never deleted (D-380)
 # v4.8.668: the three tick boxes (D-373): without a copy left removed at once; after the days and when deleted from Trash, whichever comes first
 # v4.2.449: receive_only, the first fill of a new account (D-300): downloads only, never a delete on the server whatever the account says
 # v4.2.428: the downloading account goes with each index entry; the accounts of a whole check are recorded in one write (the receiver, held)
@@ -33,6 +34,7 @@ MISSING_RATIO_MINIMUM_COUNT: int = 10
 Checkpoint = Callable[[str], None]
 Progress = Callable[[int, int], None]
 Step = Callable[[str], None]  # a step of the check, named for the person ("Listing messages")
+CUT_OFF_HEADER: bytes = b"X-Chrono-Mail-Cut-Off"  # put on top of a message kept cut off: its value is the size the server has (D-380)
 AlreadyHere = Callable[[bytes], str | None]  # given the header (or the whole message when the server has no TOP): the store id of the same message when it is already in the store
 
 
@@ -57,6 +59,7 @@ class FetchReport:
     aborted: str | None = None  # the connection failed part-way; what was done up to then is kept
     new_references: tuple[MessageRef, ...] = ()  # the messages stored by this run
     already_here: int = 0  # downloaded, but already in the store (imported mail): recorded, not stored twice
+    cut_off: tuple[int, ...] = ()  # the sizes on the server of the messages kept cut off by this run (D-380)
 
 
 @dataclass
@@ -71,6 +74,7 @@ class _Run:
     aborted: str | None = None
     new_references: list[MessageRef] = field(default_factory=list)
     already_here: int = 0
+    cut_off: list[int] = field(default_factory=list)
 
 
 def fetch_pop3(
@@ -130,7 +134,8 @@ def fetch_pop3(
     except ProtocolError as error:
         run.aborted = str(error)
     return FetchReport(
-        run.downloaded, run.already_known, tuple(run.failed), run.deleted, run.blocked, run.index_problems, run.aborted, tuple(run.new_references), run.already_here
+        run.downloaded, run.already_known, tuple(run.failed), run.deleted, run.blocked, run.index_problems, run.aborted, tuple(run.new_references), run.already_here,
+        tuple(run.cut_off),
     )
 
 
@@ -163,16 +168,16 @@ def _download_one(
             state.record_download(unique_id, present, int(now()))  # the delete policy checks this copy before the server copy is touched
             run.already_here += 1
             return
-    if size is not None and size > maximum_message_bytes:
-        run.failed.append(FailedMessage(unique_id, "the message is larger than the limit"))
-        return
     try:
-        raw = client.retr(number)
+        raw, sent = client.retr_at_most(number, size)  # a message larger than the limit comes cut off: better a part than nothing (D-380)
     except Pop3Refused as error:
         run.failed.append(FailedMessage(unique_id, f"the server would not send it: {error}"))
         return
     checkpoint("fetch:after-retr")
-    present = already_here(raw) if already_here is not None and header is None else None
+    cut = sent > len(raw) or len(raw) > maximum_message_bytes  # cut off by the client, or larger than the limit of this fetch
+    if cut:  # the mark goes on top, within the limit
+        raw = CUT_OFF_HEADER + b": " + str(sent).encode("ascii") + b"\r\n" + raw[: max(maximum_message_bytes - 64, 0)]
+    present = already_here(raw) if already_here is not None and header is None and not cut else None
     if present is not None:
         state.record_download(unique_id, present, int(now()))  # the delete policy checks this copy before the server copy is touched
         run.already_here += 1
@@ -183,9 +188,11 @@ def _download_one(
         run.failed.append(FailedMessage(unique_id, f"it could not be stored safely: {error}"))
         return
     checkpoint("fetch:after-deliver")
-    state.record_download(unique_id, reference.store_id, int(now()))
+    state.record_download(unique_id, reference.store_id, int(now()), cut=cut)
     checkpoint("fetch:after-state")
     run.downloaded += 1
+    if cut:
+        run.cut_off.append(sent)
     run.new_references.append(reference)
     with announcer.changing():  # its index entry and its fact in one step (D-151)
         if index is not None:
@@ -194,7 +201,7 @@ def _download_one(
             except ChronoMailError:
                 run.index_problems += 1  # the message is safe in the store; reconcile_index() will add it
         announcer.added(reference)
-    if not options.leave_on_server:
+    if not options.leave_on_server and not cut:  # a copy kept cut off never takes the whole message from the server (D-380)
         run.to_delete[unique_id] = number  # verified when it was stored; deleted together with the others below
 
 
@@ -215,7 +222,10 @@ def _apply_policy(store: Store, state: Pop3State, options: Pop3Options, now: Cal
     local copy is verified, and never when the store looks wrong."""
     if options.keeps_everything:
         return
-    waiting = [state.records[unique_id] for unique_id in on_server if unique_id in state.records and not state.records[unique_id].deleted_on_server and unique_id not in run.to_delete]
+    waiting = [  # a message kept cut off stays on the server whatever the account says (D-380)
+        state.records[unique_id] for unique_id in on_server
+        if unique_id in state.records and not state.records[unique_id].deleted_on_server and not state.records[unique_id].cut and unique_id not in run.to_delete
+    ]
     if not waiting:
         return
     if store.damaged_folders or not store.list_folders():

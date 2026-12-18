@@ -46,9 +46,10 @@ from chrono_mail.core.words import counted
 from chrono_mail.core.jsontext import load_json
 
 # --- Version ------------------------------------------------------------
-__version__ = "restore.py 4.8.668"
+__version__ = "restore.py 5.1.681"
 
 # --- Version history ----------------------------------------------------
+# v5.1.681: a restore keeps the cut mark of a POP3 download kept cut off, so its server copy is never removed (D-380)
 # v4.8.668: "remove when deleted from Trash" is what deletes on the server what the list names and is not here (D-373)
 # v4.5.626: the templates and signatures come back (a name not here added, one here replaced only with Replace items that already exist) and
 #           are set aside with the other settings (B-24, D-358)
@@ -758,7 +759,7 @@ def _downloaded_that_came_back(
     ]
     if len(kept) == len(state.records):
         return
-    lines = [f"D\t{record.unique_id}\t{record.store_id}\t{record.downloaded_at}" for record in kept]
+    lines = [f"D\t{record.unique_id}\t{record.store_id}\t{record.downloaded_at}" + ("\tcut" if record.cut else "") for record in kept]  # D-380
     lines += [f"X\t{record.unique_id}\t{record.downloaded_at}" for record in kept if record.deleted_on_server]
     replace_file_atomically(path, "".join(f"{line}\n" for line in lines).encode("utf-8"), engine.durable)
 

@@ -5,9 +5,10 @@ from chrono_mail.protocols.hangup import Held, connect
 from chrono_mail.protocols.tls import connection_failed
 
 # --- Version ------------------------------------------------------------
-__version__ = "lineconnection.py 4.6.649"
+__version__ = "lineconnection.py 5.1.681"
 
 # --- Version history ----------------------------------------------------
+# v5.1.681: read_line_part: a line of any length, its first bytes kept and the rest dropped (D-380)
 # v4.6.649: a server name that could not be looked up (often no internet) is said in plain words (connection_failed, D-366)
 # v4.4.542: dial: a connection the end of the program can hang up
 # v1.8.263: R-16: the one copy of sending to a mail server and reading its lines (was in protocols/imap.py and protocols/pop3.py)
@@ -115,6 +116,31 @@ class LineConnection:
                 raise ProtocolError("The server sent a line that is too long")
             searched = len(self._buffer)
             self.fill()
+
+    def read_line_part(self, keep: int) -> tuple[bytes, int]:
+        """One line without its line ending: at most its first `keep` bytes, and the length of the whole line. The rest of a longer line
+        is read and dropped, never buffered, so a line of any length costs no more memory than `keep` (D-380)."""
+        kept = bytearray()
+        length = 0
+        last = b""
+        while True:
+            position = self._buffer.find(b"\n")
+            end = position if position != -1 else len(self._buffer)
+            if end:
+                room = keep - len(kept)
+                if room > 0:
+                    kept += self._buffer[: min(end, room)]
+                length += end
+                last = bytes(self._buffer[end - 1 : end])
+            if position != -1:
+                del self._buffer[: position + 1]
+                break
+            self._buffer.clear()
+            self.fill()
+        if last == b"\r":  # the line ending was CR LF: the CR is no part of the line
+            length -= 1
+            del kept[length:]
+        return bytes(kept), length
 
     def read_exactly(self, count: int) -> bytes:
         """Exactly this many bytes (the caller has checked the count against its own cap)."""

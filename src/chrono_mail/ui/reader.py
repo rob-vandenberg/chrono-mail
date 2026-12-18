@@ -52,9 +52,10 @@ from chrono_mail.core import displayed_address
 from chrono_mail.ui import appearance, scale
 
 # --- Version ------------------------------------------------------------
-__version__ = "reader.py 5.1.674"
+__version__ = "reader.py 5.1.681"
 
 # --- Version history ----------------------------------------------------
+# v5.1.681: a message kept cut off says so above its text (D-380)
 # v5.1.674: the comments name the owner's rule (OR-2, OR-3, OR-6), no longer a private document
 # v4.6.655: the content of a message keeps its own size (Text of messages), a plain text one from the system's size only; the subject keeps its share (D-367)
 # v4.4.615: The row of files is the header's last part: a frame of its own (readerFiles) in the header's colour with the header's bottom
@@ -138,6 +139,8 @@ def _register_message_scheme() -> None:
 
 _register_message_scheme()
 
+
+CUT_OFF_LINE: str = "This message is larger than 256 MB. Only its first 256 MB were downloaded; the whole message stays on the server."
 
 class MessageContent(QWebEngineUrlSchemeHandler):
     """What the page of one reader shows: the HTML text of the message and its pictures, handed over from memory. setHtml would put it all
@@ -1111,6 +1114,11 @@ class ReaderWidget(QWidget):
         self._people_shown: tuple[str, tuple[str, ...], tuple[str, ...]] = ("", (), ())  # the sender, to, cc
         self._people_hidden: int = 0  # the names behind "+N more" in the folded header
 
+        self._cut_off = QLabel(CUT_OFF_LINE, self)  # a message kept cut off says so above its text (D-380)
+        self._cut_off.setObjectName("cutOffLine")
+        self._cut_off.setWordWrap(True)
+        self._cut_off.hide()
+        layout.addWidget(self._cut_off)
         self._stack = QStackedWidget(self)
         self._placeholder = QLabel("Select a message to read it", self._stack)
         self._placeholder.setAlignment(self._placeholder.alignment().AlignCenter)
@@ -1189,6 +1197,7 @@ class ReaderWidget(QWidget):
         self.setMinimumWidth(0)  # nothing shown: no width of its own
         self._attachments.hide()
         self._attachment_line.hide()
+        self._cut_off.hide()
         self._stack.show()  # first: the keyboard focus can go back to it before the card area goes (OR-16)
         self._card_area.hide()
         self._card.clear()  # nothing of the message before stays
@@ -1247,6 +1256,7 @@ class ReaderWidget(QWidget):
         html_body = shown.html_body
         text_body = shown.text_body
         self._banner.hide()
+        self._cut_off.setVisible(shown.cut_off is not None)
         self._sender = parseaddr(who)[1].lower() if senders else ""
         self._always_remote.setVisible(bool(self._sender))
         if html_body and self.prefer_plain and text_body:

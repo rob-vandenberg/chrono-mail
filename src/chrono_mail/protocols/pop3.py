@@ -8,9 +8,10 @@ from chrono_mail.protocols.lineconnection import LineConnection
 from chrono_mail.protocols.tls import client_context, connection_failed, failure
 
 # --- Version ------------------------------------------------------------
-__version__ = "pop3.py 4.6.649"
+__version__ = "pop3.py 5.1.681"
 
 # --- Version history ----------------------------------------------------
+# v5.1.681: a line inside a message may be as long as the message limit; retr_at_most keeps what fits of a larger message (D-380)
 # v4.6.649: a server name that could not be looked up (often no internet) is said in plain words (connection_failed, D-366)
 # v4.4.542: the connection can be hung up at the end of the program
 # v4.2.441: a certificate that could not be verified is a CertificateError naming the server; the weak security encrypts without the check (D-299)
@@ -19,6 +20,9 @@ __version__ = "pop3.py 4.6.649"
 
 # The standard library's poplib refuses every line longer than 2,048 bytes, message bodies included,
 # which real mail exceeds. This client has its own, generous and explicit, caps (D-027).
+
+
+LISTED_SIZE_SPARE_BYTES: int = 1024 * 1024  # a server's LIST size may differ a little from what it sends (line endings, dots)
 
 
 class Pop3Refused(ProtocolError):
@@ -192,16 +196,47 @@ class Pop3Client:
                 raise ProtocolError("The server lists too many messages")
         return found
 
+    def _read_message(self, read_up_to: int) -> tuple[bytes, int]:
+        """A message sent as a multi-line response: what fits in the message limit, and the size the server sent. A line inside a message
+        may be as long as the message limit; past the limit the rest is read and dropped, so the connection stays in step (D-380). A server
+        that sends more than read_up_to is an error: a response that never ends is never read for ever."""
+        maximum_bytes = self._limits.maximum_message_bytes
+        kept = bytearray()
+        size = 0
+        cut = False
+        while True:
+            room = max(maximum_bytes - len(kept) - 2, 0)  # what one more line may hold, with its line ending
+            line, length = self._connection.read_line_part(room + 2)  # two bytes more: a dot that stuffs the line is seen also after the cut
+            if length == 1 and line == b".":
+                return bytes(kept), size
+            if line.startswith(b".."):
+                line = line[1:]
+                length -= 1
+            size += length + 2
+            if size > read_up_to:
+                raise ProtocolError("The server's response is larger than allowed")
+            if cut:
+                continue  # after the cut nothing more is kept: the copy ends where the limit was reached
+            if length <= room:
+                kept += line + b"\r\n"
+            else:
+                kept += line[:room]
+                cut = True
+
     def retr(self, number: int) -> bytes:
         """The complete raw message. A message larger than the limit is an error, not an allocation."""
         self._command(f"RETR {number}")
-        lines = self._read_multiline(self._limits.maximum_message_bytes)
-        return b"\r\n".join(lines) + (b"\r\n" if lines else b"")
+        return self._read_message(self._limits.maximum_message_bytes)[0]
+
+    def retr_at_most(self, number: int, listed_size: int | None) -> tuple[bytes, int]:
+        """The raw message, at most the message limit of it, and the size the server sent: larger than the bytes when it was cut off (D-380).
+        What is past the limit is read and dropped up to the size LIST gave for the message, with a megabyte to spare."""
+        self._command(f"RETR {number}")
+        return self._read_message(max(self._limits.maximum_message_bytes, listed_size or 0) + LISTED_SIZE_SPARE_BYTES)
 
     def top(self, number: int, body_lines: int = 0) -> bytes:
         self._command(f"TOP {number} {body_lines}")
-        lines = self._read_multiline(self._limits.maximum_message_bytes)
-        return b"\r\n".join(lines) + (b"\r\n" if lines else b"")
+        return self._read_message(self._limits.maximum_message_bytes)[0]
 
     def dele(self, number: int) -> None:
         """Mark a message for deletion. The server removes it when quit() succeeds."""

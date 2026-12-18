@@ -35,12 +35,14 @@ from chrono_mail.mime.pictures import attachment_from_data
 from chrono_mail.protocols.imap import ImapClient
 from chrono_mail.protocols.pop3 import Pop3Client, Pop3Limits
 from chrono_mail.sync import ImapState, ImapSyncOptions, Pop3State, fetch_pop3, send_and_file, sync_imap
+from chrono_mail.sync.pop3_fetch import CUT_OFF_HEADER
 from chrono_mail.core.words import digits
 
 # --- Version ------------------------------------------------------------
-__version__ = "commands_mail.py 4.6.631"
+__version__ = "commands_mail.py 5.1.681"
 
 # --- Version history ----------------------------------------------------
+# v5.1.681: a POP3 message kept cut off is named in the Operations Log; message.show says a message is cut off (D-380)
 # v4.6.631: message.compose gives Chrono Mail's own lines and the original apart, the original with its own style rules (D-360)
 # v4.4.622: message.compose gives the quote as HTML with the original's formatting and pictures (D-353)
 # v4.4.621: An attachment may be given as a picture's data: address (a picture of the text that became an attachment, D-353)
@@ -141,6 +143,22 @@ ListSort = Literal[  # the sort orders of a folder or a search
 ]
 MAXIMUM_ATTACHMENT_BYTES: int = 100 * 1024 * 1024
 MAXIMUM_MESSAGE_BYTES: int = 256 * 1024 * 1024
+BYTES_PER_MB: int = 1024 * 1024
+
+
+def cut_off_text(size: int) -> str:
+    """What a message kept cut off says, in the Operations Log (D-380)."""
+    return (f"A message of {max(round(size / BYTES_PER_MB), 1)} MB was larger than {MAXIMUM_MESSAGE_BYTES // BYTES_PER_MB} MB; its first "
+            f"{MAXIMUM_MESSAGE_BYTES // BYTES_PER_MB} MB were downloaded, the whole message stays on the server")
+
+
+def cut_off_size(raw: bytes) -> int | None:
+    """The size on the server of a message kept cut off (D-380): the number of the mark Chrono Mail put on top; None for any other message."""
+    start = CUT_OFF_HEADER + b": "
+    if not raw.startswith(start):
+        return None
+    value = raw[len(start) : raw.find(b"\r\n", len(start))]
+    return int(value) if value.isdigit() and len(value) <= 15 else None
 MAXIMUM_INLINE_IMAGE_BYTES: int = 5 * 1024 * 1024
 MAXIMUM_INLINE_IMAGES_TOTAL_BYTES: int = 20 * 1024 * 1024
 SHOWN_PICTURE_TYPES: frozenset[str] = frozenset({"image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp"})  # shown below the text (B-11)
@@ -303,6 +321,8 @@ def _fetch(engine: Engine, account: str, receive_only: bool) -> FetchResult:
                 receiving=account_id,  # the account that received each new message, recorded with it (D-292)
                 receive_only=receive_only,
             )
+        for size in report.cut_off:  # named once, in the Log: no error, the whole message stays on the server (D-380)
+            engine.activity(account_id, "receive", cut_off_text(size), None, None)
         engine.activity(account_id, "receive", "Disconnected", None, None)
         if report.new_references:
             engine.activity(account_id, "receive", "Applying rules", None, None)
@@ -890,6 +910,7 @@ class ShowResult:
     reply_to: tuple[str, ...]
     pictures: tuple[InlineImage, ...] = ()  # attached pictures the text does not show, in the message's order: shown below it (B-11)
     invitation: InvitationInfo | None = None  # the card of a calendar message (an invitation, an answer, a cancellation…), D-310
+    cut_off: int | None = None  # kept cut off: the size of the whole message, which stays on the server (D-380)
 
 
 def _check_id(message_id: str) -> str:
@@ -961,6 +982,7 @@ def message_show(engine: Engine, parameters: MessageParameters) -> ShowResult:
             _shown(parsed.reply_to_addresses),
             below,
             invitation,
+            cut_off_size(raw),
         )
 
 
