@@ -52,9 +52,10 @@ from chrono_mail.core import displayed_address
 from chrono_mail.ui import appearance, scale
 
 # --- Version ------------------------------------------------------------
-__version__ = "reader.py 5.1.681"
+__version__ = "reader.py 5.1.682"
 
 # --- Version history ----------------------------------------------------
+# v5.1.682: Always for this sender also for a sender whose name holds a comma, an @, a [ or a ;: the address is read from the sender as written
 # v5.1.681: a message kept cut off says so above its text (D-380)
 # v5.1.674: the comments name the owner's rule (OR-2, OR-3, OR-6), no longer a private document
 # v4.6.655: the content of a message keeps its own size (Text of messages), a plain text one from the system's size only; the subject keeps its share (D-367)
@@ -1257,7 +1258,7 @@ class ReaderWidget(QWidget):
         text_body = shown.text_body
         self._banner.hide()
         self._cut_off.setVisible(shown.cut_off is not None)
-        self._sender = parseaddr(who)[1].lower() if senders else ""
+        self._sender = parseaddr(shown.sender[0])[1].lower() if shown.sender else ""  # as written: without its quotes a name with a comma or an @ hides the address
         self._always_remote.setVisible(bool(self._sender))
         if html_body and self.prefer_plain and text_body:
             html_body = None  # the person prefers the plain text part
